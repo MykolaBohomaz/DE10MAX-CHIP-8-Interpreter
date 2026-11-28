@@ -9,18 +9,27 @@ module register_file(
     input wire [7:0] wdata,
     input wire [7:0] vf_wdata,
 
-    output reg [7:0] rdata_a,
-    output reg [7:0] rdata_b,
-    output reg [7:0] v0
+    output wire [7:0] rdata_a,
+    output wire [7:0] rdata_b,
+    output wire [7:0] v0
 );
 
-    begin
+    reg [7:0] v [0:15];
+    integer k;
 
-        // assign ...
+    assign rdata_a = v[raddr_a];
+    assign rdata_b = v[raddr_b];
+    assign v0      = v[0];
 
-        // always @(posedge clk) begin
-        // end
-
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            for (k = 0; k < 16; k = k + 1)
+                v[k] <= 8'h00;
+        end else begin
+            if (write_en)
+                v[waddr] <= wdata;
+            if (vfwrite_en)
+                v[15] <= vf_wdata;
+        end
     end
-
 endmodule
