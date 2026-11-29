@@ -5,6 +5,12 @@ localparam PC_NNN   = 3'd2;
 localparam PC_NNNV  = 3'd3;
 localparam PC_STACK = 3'd4;
 
-// Register write source select
+// Register write source select (reg_sel)
 localparam REG_SRC_NN  = 3'd0;
 localparam REG_SRC_ADD = 3'd1;
+
+// I mux select (i_sel)
+localparam I_HOLD      = 2'd0;
+localparam I_NNN       = 2'd1;
+localparam I_VX_PLUS_I = 2'd2;
+localparam I_FONT      = 2'd3;

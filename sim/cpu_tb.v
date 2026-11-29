@@ -19,6 +19,7 @@ module cpu_tb;
     wire [11:0] mem_addr;
     wire [7:0]  mem_rdata;
     wire [11:0] pc;
+    wire [11:0] i_reg;
     wire [15:0] ir;
     wire [3:0]  state;
 
@@ -33,6 +34,7 @@ module cpu_tb;
     reg [11:0] exp_pc_after [0:N_INSTR-1];   // PC once the instruction has finished (back in IDLE)
     reg [7:0]  exp_v0 [0:N_INSTR-1];         // V0 once the instruction has finished
     reg [7:0]  exp_v1 [0:N_INSTR-1];         // V1 once the instruction has finished
+    reg [11:0] exp_i  [0:N_INSTR-1];         // I once the instruction has finished
 
     // dut and mem
     cpu dut (
@@ -42,6 +44,7 @@ module cpu_tb;
         .mem_rdata(mem_rdata),
         .mem_addr(mem_addr),
         .pc(pc),
+        .i_reg(i_reg),
         .ir(ir),
         .state(state)
     );
@@ -121,6 +124,24 @@ module cpu_tb;
             exp_v0[k] = 8'h19;
             exp_v1[k] = 8'h0C;
         end
+
+        // I after each instruction - only the ANNN instructions change it
+        exp_i[0]  = 12'h000;   // 00E0
+        exp_i[1]  = 12'h000;   // 600A
+        exp_i[2]  = 12'h000;   // 610C
+        exp_i[3]  = 12'h050;   // A050: I = font "0"
+        exp_i[4]  = 12'h050;   // D015
+        exp_i[5]  = 12'h050;   // 7005
+        exp_i[6]  = 12'h055;   // A055: I = font "1"
+        exp_i[7]  = 12'h055;   // D015
+        exp_i[8]  = 12'h055;   // 7005
+        exp_i[9]  = 12'h05A;   // A05A: I = font "2"
+        exp_i[10] = 12'h05A;   // D015
+        exp_i[11] = 12'h05A;   // 7005
+        exp_i[12] = 12'h05F;   // A05F: I = font "3"
+        // from here on (D015, the jumps) I does not change
+        for (k = 13; k < N_INSTR; k = k + 1)
+            exp_i[k] = 12'h05F;
     end
 
     // helper functions
@@ -185,14 +206,16 @@ module cpu_tb;
             check_value("PC after", {4'h0, pc}, {4'h0, exp_pc_after[k]});
             check_value("V0", {8'h00, dut.rf.v[0]}, {8'h00, exp_v0[k]});
             check_value("V1", {8'h00, dut.rf.v[1]}, {8'h00, exp_v1[k]});
+            check_value("I", {4'h0, i_reg}, {4'h0, exp_i[k]});
             step;
         end
 
         // test 3: final register values - only V0 and V1 were written
         $display("Test 3: final register values");
-        $display("  V0=%h  V1=%h", dut.rf.v[0], dut.rf.v[1]);
+        $display("  V0=%h  V1=%h  I=%h", dut.rf.v[0], dut.rf.v[1], i_reg);
         check_value("V0 final", {8'h00, dut.rf.v[0]}, 16'h0019);
         check_value("V1 final", {8'h00, dut.rf.v[1]}, 16'h000C);
+        check_value("I final", {4'h0, i_reg}, 16'h005F);
         for (k = 2; k < 16; k = k + 1)
             check_value("other reg", {8'h00, dut.rf.v[k]}, 16'h0000);
 

@@ -6,6 +6,7 @@ module cpu(
 
     output wire [11:0] mem_addr,
     output reg  [11:0] pc,
+    output reg  [11:0] i_reg,
     output reg  [15:0] ir,
     output wire [3:0]  state                     // for debugging purposes only
 );
@@ -16,6 +17,7 @@ module cpu(
     wire ir_hi_ld;
     wire ir_lo_ld;
     wire reg_write_en;
+    wire [1:0] i_sel;
     wire [2:0] reg_wsel;
     wire [2:0] pc_sel;
     wire [7:0] vx;
@@ -25,7 +27,8 @@ module cpu(
     wire [3:0] y  = ir[7:4];
     wire [7:0] nn = ir[7:0];
     reg [11:0] pc_next;
-    reg [7:0] reg_wdata;
+    reg [11:0] i_next;
+    reg [7:0]  reg_wdata;
 
     control_unit cu (
         .clk(clk),
@@ -38,7 +41,8 @@ module cpu(
         .pc_sel(pc_sel),
         .ir(ir),
         .reg_write_en(reg_write_en),
-        .reg_wsel(reg_wsel)
+        .reg_wsel(reg_wsel),
+        .i_sel(i_sel)
     );
 
     register_file rf (
@@ -77,12 +81,24 @@ module cpu(
         endcase
     end
 
+    always @(*) begin
+        case (i_sel)
+            I_HOLD:  i_next = i_reg;
+            I_NNN:   i_next = ir[11:0];
+            // I_VX_PLUS_I =
+            // I_FONT =
+            default: i_next = i_reg;
+        endcase
+    end
+
     always @(posedge clk) begin
         if (!rst_n) begin
-            pc <= 12'h200;                       // start of program memory NOT 0!
-            ir <= 16'h0000;
+            pc     <= 12'h200;                       // start of program memory NOT 0!
+            ir     <= 16'h0000;
+            i_reg  <= 12'h000;
         end else begin
-            pc <= pc_next;
+            pc     <= pc_next;
+            i_reg  <= i_next;
             if (ir_hi_ld) begin
                 ir[15:8] <= mem_rdata;
             end

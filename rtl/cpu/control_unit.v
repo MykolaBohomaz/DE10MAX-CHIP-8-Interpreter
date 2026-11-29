@@ -10,7 +10,8 @@ module control_unit(
     output reg ir_lo_ld,
     output reg [2:0] pc_sel,
     output reg reg_write_en,
-    output reg [2:0] reg_wsel
+    output reg [2:0] reg_wsel,
+    output reg [1:0] i_sel
 );
 
     `include "cpu_defs.vh"
@@ -30,6 +31,7 @@ module control_unit(
         pc_sel =       PC_HOLD;
         reg_write_en = 1'b0;
         reg_wsel =     REG_SRC_NN;
+        i_sel =        I_HOLD;
 
         case (state)
             IDLE: ;                          // no control signals asserted, default values are already set
@@ -53,6 +55,7 @@ module control_unit(
                         reg_write_en = 1'b1;
                         reg_wsel =     REG_SRC_ADD;
                     end
+                    4'hA: i_sel = I_NNN;
                     default: ;
                 endcase
             end
