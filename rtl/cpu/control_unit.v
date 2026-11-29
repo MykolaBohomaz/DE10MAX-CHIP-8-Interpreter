@@ -3,6 +3,8 @@ module control_unit(
     input wire rst_n,
     input wire cpu_en,
     input wire se_busy,
+    input wire vx_eq_nn,
+    input wire vx_eq_vy,
     input wire [15:0] ir,
 
     output reg [3:0] state,
@@ -70,6 +72,19 @@ module control_unit(
                             se_start_clear = 1'b1;
                         end
                     end
+                    4'h3: begin
+                        if (vx_eq_nn) pc_sel = PC_PLUS2;
+                    end
+                    4'h4: begin
+                        if (!vx_eq_nn) pc_sel = PC_PLUS2;
+                    end
+                    4'h5: begin
+                        if (vx_eq_vy) pc_sel = PC_PLUS2;
+                    end
+                    4'h9: begin
+                        if (!vx_eq_vy) pc_sel = PC_PLUS2;
+                    end
+
                     default: ;
                 endcase
             end

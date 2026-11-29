@@ -18,6 +18,8 @@ module control_unit_tb;
     reg cpu_en;
     reg [15:0] ir;
     reg se_busy;                                // driven by the tb, pretends to be the sprite engine
+    reg vx_eq_nn;                               // driven by the tb, pretends to be the comparators in cpu.v
+    reg vx_eq_vy;
 
     wire [3:0] state;
     wire mem_addr_sel;
@@ -47,7 +49,9 @@ module control_unit_tb;
         .se_busy(se_busy),
         .se_start_draw(se_start_draw),
         .se_start_clear(se_start_clear),
-        .vf_write_en(vf_write_en)
+        .vf_write_en(vf_write_en),
+        .vx_eq_nn(vx_eq_nn),
+        .vx_eq_vy(vx_eq_vy)
     );
 
     integer errors = 0;
@@ -172,6 +176,8 @@ module control_unit_tb;
         cpu_en = 0;
         ir     = 16'h0000;
         se_busy = 0;
+        vx_eq_nn = 0;
+        vx_eq_vy = 0;
 
         // test 1: reset puts the FSM in IDLE with all outputs off
         $display("Test 1: reset");
@@ -262,6 +268,36 @@ module control_unit_tb;
         ir = 16'h00E0;  run_draw_instruction(1, 5);       // clear: no VF write
         ir = 16'h00EE;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD);  // 00EE: not a clear
         ir = 16'h00E1;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD);  // only exactly 00E0 clears
+
+        // test 14: skips - 3XNN / 4XNN look at vx_eq_nn, 5XY0 / 9XY0 look at vx_eq_vy
+        //          a skip is PC_PLUS2 in EXECUTE, no skip is PC_HOLD
+        $display("Test 14: skips 3XNN, 4XNN, 5XY0, 9XY0");
+        vx_eq_nn = 1; vx_eq_vy = 0;                     // VX == NN, VX != VY
+        ir = 16'h3123;  run_one_instruction(PC_PLUS2, 0, REG_SRC_NN, I_HOLD);   // equal: skip
+        ir = 16'h4123;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD);   // equal: no skip
+        ir = 16'h5120;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD);   // not equal: no skip
+        ir = 16'h9120;  run_one_instruction(PC_PLUS2, 0, REG_SRC_NN, I_HOLD);   // not equal: skip
+
+        vx_eq_nn = 0; vx_eq_vy = 1;                     // VX != NN, VX == VY
+        ir = 16'h3123;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD);   // must ignore vx_eq_vy
+        ir = 16'h4123;  run_one_instruction(PC_PLUS2, 0, REG_SRC_NN, I_HOLD);
+        ir = 16'h5120;  run_one_instruction(PC_PLUS2, 0, REG_SRC_NN, I_HOLD);
+        ir = 16'h9120;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD);   // must ignore vx_eq_nn
+
+        vx_eq_nn = 0; vx_eq_vy = 0;                     // nothing equal
+        ir = 16'h3123;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD);
+        ir = 16'h4123;  run_one_instruction(PC_PLUS2, 0, REG_SRC_NN, I_HOLD);
+        ir = 16'h5120;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD);
+        ir = 16'h9120;  run_one_instruction(PC_PLUS2, 0, REG_SRC_NN, I_HOLD);
+
+        vx_eq_nn = 1; vx_eq_vy = 1;                     // everything equal
+        ir = 16'h3123;  run_one_instruction(PC_PLUS2, 0, REG_SRC_NN, I_HOLD);
+        ir = 16'h4123;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD);
+        ir = 16'h5120;  run_one_instruction(PC_PLUS2, 0, REG_SRC_NN, I_HOLD);
+        ir = 16'h9120;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD);
+        ir = 16'h6123;  run_one_instruction(PC_HOLD,  1, REG_SRC_NN, I_HOLD);   // flags set, but not a skip opcode
+        ir = 16'h1234;  run_one_instruction(PC_NNN,   0, REG_SRC_NN, I_HOLD);   // jump is not affected by the flags
+        vx_eq_nn = 0; vx_eq_vy = 0;
 
         $display("");
         if (errors == 0)

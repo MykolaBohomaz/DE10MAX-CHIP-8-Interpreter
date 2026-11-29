@@ -25,6 +25,8 @@ module cpu(
     wire ir_lo_ld;
     wire reg_write_en;
     wire vf_write_en;
+    wire vx_eq_nn;
+    wire vx_eq_vy;
     wire [1:0] i_sel;
     wire [2:0] reg_wsel;
     wire [2:0] pc_sel;
@@ -54,7 +56,9 @@ module cpu(
         .se_busy(se_busy),
         .se_start_draw(se_start_draw),
         .se_start_clear(se_start_clear),
-        .vf_write_en(vf_write_en)
+        .vf_write_en(vf_write_en),
+        .vx_eq_nn(vx_eq_nn),
+        .vx_eq_vy(vx_eq_vy)
     );
 
     register_file rf (
@@ -75,6 +79,9 @@ module cpu(
     assign se_x = vx;          // sprite x position = value of VX
     assign se_y = vy;          // sprite y position = value of VY
     assign se_n = ir[3:0];     // sprite height = the N in DXYN
+
+    assign vx_eq_nn = (vx == nn);
+    assign vx_eq_vy = (vx == vy);
 
     assign mem_addr = (mem_addr_sel) ? pc + 12'd1 : pc;
 
