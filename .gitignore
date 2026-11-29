@@ -13,3 +13,4 @@ quartus/simulation/
 cu_tb
 cpu_tb
 rf_tb
+system_tb

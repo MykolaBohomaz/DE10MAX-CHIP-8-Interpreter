@@ -23,6 +23,13 @@ module cpu_tb;
     wire [15:0] ir;
     wire [3:0]  state;
 
+    // sprite engine outputs of the cpu (not used in this tb)
+    wire        se_start_draw;
+    wire        se_start_clear;
+    wire [7:0]  se_x;
+    wire [7:0]  se_y;
+    wire [3:0]  se_n;
+
     integer errors = 0;
     integer checks = 0;
     integer k;
@@ -42,6 +49,13 @@ module cpu_tb;
         .rst_n(rst_n),
         .cpu_en(cpu_en),
         .mem_rdata(mem_rdata),
+        .se_busy(1'b0),               // no sprite engine: never busy
+        .se_collision(1'b0),
+        .se_start_draw(se_start_draw),
+        .se_start_clear(se_start_clear),
+        .se_x(se_x),
+        .se_y(se_y),
+        .se_n(se_n),
         .mem_addr(mem_addr),
         .pc(pc),
         .i_reg(i_reg),
@@ -202,7 +216,7 @@ module cpu_tb;
                 check_value("PC", {4'h0, pc}, {4'h0, exp_pc[k]});
             end
 
-            step;                    // back in IDLE
+            step;                                                           // instruction finished (IDLE, or DRAW_WAIT for one clock after a draw)
             check_value("PC after", {4'h0, pc}, {4'h0, exp_pc_after[k]});
             check_value("V0", {8'h00, dut.rf.v[0]}, {8'h00, exp_v0[k]});
             check_value("V1", {8'h00, dut.rf.v[1]}, {8'h00, exp_v1[k]});
