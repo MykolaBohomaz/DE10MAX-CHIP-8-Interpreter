@@ -2,6 +2,7 @@ module control_unit(
     input wire clk,
     input wire rst_n,
     input wire cpu_en,
+    input wire se_busy,
     input wire [15:0] ir,
 
     output reg [3:0] state,
@@ -11,16 +12,20 @@ module control_unit(
     output reg [2:0] pc_sel,
     output reg reg_write_en,
     output reg [2:0] reg_wsel,
-    output reg [1:0] i_sel
+    output reg [1:0] i_sel,
+    output reg se_start_draw,
+    output reg se_start_clear,
+    output reg vf_write_en
 );
 
     `include "cpu_defs.vh"
 
-    localparam IDLE =    4'b0000;
-    localparam FETCH1 =  4'b0001;
-    localparam FETCH2 =  4'b0010;
-    localparam FETCH3 =  4'b0011;
-    localparam EXECUTE = 4'b0100;
+    localparam IDLE =      4'b0000;
+    localparam FETCH1 =    4'b0001;
+    localparam FETCH2 =    4'b0010;
+    localparam FETCH3 =    4'b0011;
+    localparam EXECUTE =   4'b0100;
+    localparam DRAW_WAIT = 4'b0110;
 
     wire [3:0] op = ir[15:12];
 
@@ -32,6 +37,9 @@ module control_unit(
         reg_write_en = 1'b0;
         reg_wsel =     REG_SRC_NN;
         i_sel =        I_HOLD;
+        se_start_draw = 1'b0;
+        se_start_clear = 1'b0;
+        vf_write_en =  1'b0;
 
         case (state)
             IDLE: ;                          // no control signals asserted, default values are already set
@@ -56,8 +64,19 @@ module control_unit(
                         reg_wsel =     REG_SRC_ADD;
                     end
                     4'hA: i_sel = I_NNN;
+                    4'hD: se_start_draw = 1'b1;
+                    4'h0: begin
+                        if (ir == 16'h00E0) begin
+                            se_start_clear = 1'b1;
+                        end
+                    end
                     default: ;
                 endcase
+            end
+            DRAW_WAIT: begin
+                if (!se_busy && op == 4'hD) begin
+                    vf_write_en = 1'b1;
+                end
             end
         endcase
     end
@@ -84,7 +103,18 @@ module control_unit(
                     state <= EXECUTE;
                 end
                 EXECUTE: begin
-                    state <= IDLE;
+                    if (se_start_draw || se_start_clear) begin
+                        state <= DRAW_WAIT;
+                    end else begin
+                        state <= IDLE;
+                    end
+                end
+                DRAW_WAIT: begin
+                    if (se_busy) begin
+                        state <= DRAW_WAIT;
+                    end else begin
+                        state <= IDLE;
+                    end
                 end
                 default: begin
                     state <= IDLE;

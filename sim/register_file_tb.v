@@ -11,7 +11,7 @@ module register_file_tb;
     reg        write_en;
     reg  [3:0] waddr;
     reg  [7:0] wdata;
-    reg        vfwrite_en;
+    reg        vf_write_en;
     reg  [7:0] vf_wdata;
     wire [7:0] v0;
 
@@ -29,7 +29,7 @@ module register_file_tb;
         .write_en(write_en),
         .waddr(waddr),
         .wdata(wdata),
-        .vfwrite_en(vfwrite_en),
+        .vf_write_en(vf_write_en),
         .vf_wdata(vf_wdata),
         .v0(v0)
     );
@@ -95,7 +95,7 @@ module register_file_tb;
         rst_n = 0;
         raddr_a = 0; raddr_b = 0;
         write_en = 0; waddr = 0; wdata = 0;
-        vfwrite_en = 0; vf_wdata = 0;
+        vf_write_en = 0; vf_wdata = 0;
 
         // test 1: reset clears all registers
         $display("Test 1: reset clears V0..VF");
@@ -133,11 +133,11 @@ module register_file_tb;
         check("V3 after edge", rdata_a, 8'hA5);
 
         // test 6: VF write changes only VF
-        $display("Test 6: vfwrite_en writes only VF");
+        $display("Test 6: vf_write_en writes only VF");
         step;
-        vfwrite_en = 1; vf_wdata = 8'h01;
+        vf_write_en = 1; vf_wdata = 8'h01;
         step;
-        vfwrite_en = 0;
+        vf_write_en = 0;
         check_reg(4'hF, 8'h01);
         check_reg(4'hE, 8'h1E);
         check_reg(4'h0, 8'h10);
@@ -146,18 +146,18 @@ module register_file_tb;
         $display("Test 7: flag write wins when both target VF");
         step;
         write_en = 1; waddr = 4'hF; wdata = 8'h77;
-        vfwrite_en = 1; vf_wdata = 8'h00;
+        vf_write_en = 1; vf_wdata = 8'h00;
         step;
-        write_en = 0; vfwrite_en = 0;
+        write_en = 0; vf_write_en = 0;
         check_reg(4'hF, 8'h00);
 
         // test 8: normal write to VX and flag write in the same clock (8XY4)
         $display("Test 8: write VX and VF in the same clock");
         step;
         write_en = 1; waddr = 4'h2; wdata = 8'h42;
-        vfwrite_en = 1; vf_wdata = 8'h01;
+        vf_write_en = 1; vf_wdata = 8'h01;
         step;
-        write_en = 0; vfwrite_en = 0;
+        write_en = 0; vf_write_en = 0;
         check_reg(4'h2, 8'h42);
         check_reg(4'hF, 8'h01);
 

@@ -3,7 +3,14 @@ module cpu(
     input wire rst_n,
     input wire cpu_en,
     input wire [7:0] mem_rdata,                 // the byte coming back from memory to be loaded into the IR
+    input wire se_busy,
+    input wire se_collision,
 
+    output wire se_start_draw,
+    output wire se_start_clear,
+    output wire [7:0]  se_x,
+    output wire [7:0]  se_y,
+    output wire [3:0]  se_n,
     output wire [11:0] mem_addr,
     output reg  [11:0] pc,
     output reg  [11:0] i_reg,
@@ -17,6 +24,7 @@ module cpu(
     wire ir_hi_ld;
     wire ir_lo_ld;
     wire reg_write_en;
+    wire vf_write_en;
     wire [1:0] i_sel;
     wire [2:0] reg_wsel;
     wire [2:0] pc_sel;
@@ -26,9 +34,9 @@ module cpu(
     wire [3:0] x = ir[11:8];
     wire [3:0] y  = ir[7:4];
     wire [7:0] nn = ir[7:0];
+    reg  [7:0] reg_wdata;
     reg [11:0] pc_next;
     reg [11:0] i_next;
-    reg [7:0]  reg_wdata;
 
     control_unit cu (
         .clk(clk),
@@ -42,7 +50,11 @@ module cpu(
         .ir(ir),
         .reg_write_en(reg_write_en),
         .reg_wsel(reg_wsel),
-        .i_sel(i_sel)
+        .i_sel(i_sel),
+        .se_busy(se_busy),
+        .se_start_draw(se_start_draw),
+        .se_start_clear(se_start_clear),
+        .vf_write_en(vf_write_en)
     );
 
     register_file rf (
@@ -53,12 +65,16 @@ module cpu(
         .waddr(x),
         .write_en(reg_write_en),
         .wdata(reg_wdata),
-        .vfwrite_en(1'b0),
-        .vf_wdata(8'h00),
+        .vf_write_en(vf_write_en),
+        .vf_wdata({7'b0 , se_collision}),
         .rdata_a(vx),
         .rdata_b(vy),
         .v0(v0)
     );
+
+    assign se_x = vx;          // sprite x position = value of VX
+    assign se_y = vy;          // sprite y position = value of VY
+    assign se_n = ir[3:0];     // sprite height = the N in DXYN
 
     assign mem_addr = (mem_addr_sel) ? pc + 12'd1 : pc;
 

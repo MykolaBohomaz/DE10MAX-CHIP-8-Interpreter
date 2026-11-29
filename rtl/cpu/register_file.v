@@ -2,7 +2,7 @@ module register_file(
     input wire clk,
     input wire rst_n,
     input wire write_en,
-    input wire vfwrite_en,
+    input wire vf_write_en,
     input wire [3:0] waddr,
     input wire [3:0] raddr_a,
     input wire [3:0] raddr_b,
@@ -28,7 +28,7 @@ module register_file(
         end else begin
             if (write_en)
                 v[waddr] <= wdata;
-            if (vfwrite_en)
+            if (vf_write_en)
                 v[15] <= vf_wdata;
         end
     end
