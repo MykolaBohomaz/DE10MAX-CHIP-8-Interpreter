@@ -31,6 +31,8 @@ module cpu_tb;
     reg [15:0] exp_ir [0:N_INSTR-1];
     reg [11:0] exp_pc [0:N_INSTR-1];
     reg [11:0] exp_pc_after [0:N_INSTR-1];   // PC once the instruction has finished (back in IDLE)
+    reg [7:0]  exp_v0 [0:N_INSTR-1];         // V0 once the instruction has finished
+    reg [7:0]  exp_v1 [0:N_INSTR-1];         // V1 once the instruction has finished
 
     // dut and mem
     cpu dut (
@@ -100,6 +102,25 @@ module cpu_tb;
         exp_pc_after[17] = 12'h21C;
         exp_pc_after[18] = 12'h21C;
         exp_pc_after[19] = 12'h21C;
+
+        // V0 and V1 after each instruction - only 600A, 610C and the 7005s change them
+        exp_v0[0]  = 8'h00;  exp_v1[0]  = 8'h00;   // 00E0
+        exp_v0[1]  = 8'h0A;  exp_v1[1]  = 8'h00;   // 600A: V0 = 0A
+        exp_v0[2]  = 8'h0A;  exp_v1[2]  = 8'h0C;   // 610C: V1 = 0C
+        exp_v0[3]  = 8'h0A;  exp_v1[3]  = 8'h0C;   // A050
+        exp_v0[4]  = 8'h0A;  exp_v1[4]  = 8'h0C;   // D015
+        exp_v0[5]  = 8'h0F;  exp_v1[5]  = 8'h0C;   // 7005: V0 = 0A + 05
+        exp_v0[6]  = 8'h0F;  exp_v1[6]  = 8'h0C;   // A055
+        exp_v0[7]  = 8'h0F;  exp_v1[7]  = 8'h0C;   // D015
+        exp_v0[8]  = 8'h14;  exp_v1[8]  = 8'h0C;   // 7005: V0 = 0F + 05
+        exp_v0[9]  = 8'h14;  exp_v1[9]  = 8'h0C;   // A05A
+        exp_v0[10] = 8'h14;  exp_v1[10] = 8'h0C;   // D015
+        exp_v0[11] = 8'h19;  exp_v1[11] = 8'h0C;   // 7005: V0 = 14 + 05
+        // from here on (A05F, D015, the jumps) nothing changes the registers
+        for (k = 12; k < N_INSTR; k = k + 1) begin
+            exp_v0[k] = 8'h19;
+            exp_v1[k] = 8'h0C;
+        end
     end
 
     // helper functions
@@ -127,7 +148,7 @@ module cpu_tb;
         rst_n  = 0;
         cpu_en = 0;
 
-        // Test 1: reset values
+        // test 1: reset values
         $display("Test 1: reset");
         step; step;
         rst_n = 1;
@@ -135,10 +156,10 @@ module cpu_tb;
         check_value("PC", {4'h0, pc}, 16'h0200);
         check_value("IR", ir, 16'h0000);
 
-        // Test 2: fetch the whole program, one instruction per cpu_en pulse
+        // test 2: fetch the whole program, one instruction per cpu_en pulse
         $display("Test 2: fetch %0d instructions", N_INSTR);
         for (k = 0; k < N_INSTR; k = k + 1) begin
-            // one-clock cpu_en pulse
+            // one clock cpu_en pulse
             cpu_en = 1;
             step;
             cpu_en = 0;
@@ -162,8 +183,18 @@ module cpu_tb;
 
             step;                    // back in IDLE
             check_value("PC after", {4'h0, pc}, {4'h0, exp_pc_after[k]});
+            check_value("V0", {8'h00, dut.rf.v[0]}, {8'h00, exp_v0[k]});
+            check_value("V1", {8'h00, dut.rf.v[1]}, {8'h00, exp_v1[k]});
             step;
         end
+
+        // test 3: final register values - only V0 and V1 were written
+        $display("Test 3: final register values");
+        $display("  V0=%h  V1=%h", dut.rf.v[0], dut.rf.v[1]);
+        check_value("V0 final", {8'h00, dut.rf.v[0]}, 16'h0019);
+        check_value("V1 final", {8'h00, dut.rf.v[1]}, 16'h000C);
+        for (k = 2; k < 16; k = k + 1)
+            check_value("other reg", {8'h00, dut.rf.v[k]}, 16'h0000);
 
         $display("");
         if (errors == 0)

@@ -15,8 +15,17 @@ module cpu(
     wire mem_addr_sel;
     wire ir_hi_ld;
     wire ir_lo_ld;
+    wire reg_write_en;
+    wire [2:0] reg_wsel;
     wire [2:0] pc_sel;
+    wire [7:0] vx;
+    wire [7:0] vy;
+    wire [7:0] v0;
+    wire [3:0] x = ir[11:8];
+    wire [3:0] y  = ir[7:4];
+    wire [7:0] nn = ir[7:0];
     reg [11:0] pc_next;
+    reg [7:0] reg_wdata;
 
     control_unit cu (
         .clk(clk),
@@ -27,7 +36,24 @@ module cpu(
         .ir_hi_ld(ir_hi_ld),
         .ir_lo_ld(ir_lo_ld),
         .pc_sel(pc_sel),
-        .ir(ir)
+        .ir(ir),
+        .reg_write_en(reg_write_en),
+        .reg_wsel(reg_wsel)
+    );
+
+    register_file rf (
+        .clk(clk),
+        .rst_n(rst_n),
+        .raddr_a(x),
+        .raddr_b(y),
+        .waddr(x),
+        .write_en(reg_write_en),
+        .wdata(reg_wdata),
+        .vfwrite_en(1'b0),
+        .vf_wdata(8'h00),
+        .rdata_a(vx),
+        .rdata_b(vy),
+        .v0(v0)
     );
 
     assign mem_addr = (mem_addr_sel) ? pc + 12'd1 : pc;
@@ -43,13 +69,20 @@ module cpu(
         endcase
     end
 
+    always @(*) begin
+        case (reg_wsel)
+            REG_SRC_NN:  reg_wdata = nn;
+            REG_SRC_ADD: reg_wdata = vx + nn;
+            default:     reg_wdata = nn;
+        endcase
+    end
+
     always @(posedge clk) begin
         if (!rst_n) begin
             pc <= 12'h200;                       // start of program memory NOT 0!
             ir <= 16'h0000;
         end else begin
             pc <= pc_next;
-
             if (ir_hi_ld) begin
                 ir[15:8] <= mem_rdata;
             end
