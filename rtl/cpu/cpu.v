@@ -27,18 +27,22 @@ module cpu(
     wire vf_write_en;
     wire vx_eq_nn;
     wire vx_eq_vy;
-    wire [1:0] i_sel;
-    wire [2:0] reg_wsel;
-    wire [2:0] pc_sel;
-    wire [7:0] vx;
-    wire [7:0] vy;
-    wire [7:0] v0;
-    wire [3:0] x = ir[11:8];
-    wire [3:0] y  = ir[7:4];
-    wire [7:0] nn = ir[7:0];
-    reg  [7:0] reg_wdata;
-    reg [11:0] pc_next;
-    reg [11:0] i_next;
+    wire stack_push;
+    wire stack_pop;
+    wire [3:0] stack_sp;
+    wire [1:0]  i_sel;
+    wire [2:0]  reg_wsel;
+    wire [2:0]  pc_sel;
+    wire [7:0]  vx;
+    wire [7:0]  vy;
+    wire [7:0]  v0;
+    wire [3:0]  x = ir[11:8];
+    wire [3:0]  y  = ir[7:4];
+    wire [7:0]  nn = ir[7:0];
+    wire [11:0] stack_top;
+    reg  [7:0]  reg_wdata;
+    reg  [11:0] pc_next;
+    reg  [11:0] i_next;
 
     control_unit cu (
         .clk(clk),
@@ -58,7 +62,9 @@ module cpu(
         .se_start_clear(se_start_clear),
         .vf_write_en(vf_write_en),
         .vx_eq_nn(vx_eq_nn),
-        .vx_eq_vy(vx_eq_vy)
+        .vx_eq_vy(vx_eq_vy),
+        .stack_push(stack_push),
+        .stack_pop(stack_pop)
     );
 
     register_file rf (
@@ -76,6 +82,16 @@ module cpu(
         .v0(v0)
     );
 
+    stack stk (
+        .clk(clk),
+        .rst_n(rst_n),
+        .push(stack_push),
+        .pop(stack_pop),
+        .push_data(pc),
+        .top(stack_top),
+        .sp(stack_sp)
+    );
+
     assign se_x = vx;          // sprite x position = value of VX
     assign se_y = vy;          // sprite y position = value of VY
     assign se_n = ir[3:0];     // sprite height = the N in DXYN
@@ -91,7 +107,7 @@ module cpu(
             PC_PLUS2: pc_next = pc + 12'd2;
             PC_NNN:   pc_next = ir[11:0];
             // PC_NNNV:  pc_next =
-            // PC_STACK: pc_next =
+            PC_STACK: pc_next = stack_top;
             default: pc_next = pc;
         endcase
     end

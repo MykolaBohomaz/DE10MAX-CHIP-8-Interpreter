@@ -14,3 +14,5 @@ cu_tb
 cpu_tb
 rf_tb
 system_tb
+stack_tb
+cpu_stack_tb

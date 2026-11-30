@@ -1,0 +1,14 @@
+// Test program for the stack: a call inside a call
+// expected order: 200 -> 210 -> 212 -> 220 -> 222 -> 214 -> 216 -> 202 -> 204
+@200
+22 10   // 200: call 210
+61 02   // 202: V1 = 02            (runs after the outer return)
+12 04   // 204: jump to 204 (stop here)
+@210
+60 01   // 210: V0 = 01
+22 20   // 212: call 220           (nested call)
+62 03   // 214: V2 = 03            (runs after the inner return)
+00 EE   // 216: return             -> 202
+@220
+63 04   // 220: V3 = 04
+00 EE   // 222: return             -> 214

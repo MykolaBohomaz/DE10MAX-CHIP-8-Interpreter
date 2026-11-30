@@ -230,6 +230,7 @@ module cpu_tb;
         check_value("V0 final", {8'h00, dut.rf.v[0]}, 16'h0019);
         check_value("V1 final", {8'h00, dut.rf.v[1]}, 16'h000C);
         check_value("I final", {4'h0, i_reg}, 16'h005F);
+        check_value("SP final", {12'h000, dut.stack_sp}, 16'h0000);    // nothing was pushed
         for (k = 2; k < 16; k = k + 1)
             check_value("other reg", {8'h00, dut.rf.v[k]}, 16'h0000);
 

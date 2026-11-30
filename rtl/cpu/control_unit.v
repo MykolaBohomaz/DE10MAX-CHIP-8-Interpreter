@@ -17,7 +17,9 @@ module control_unit(
     output reg [1:0] i_sel,
     output reg se_start_draw,
     output reg se_start_clear,
-    output reg vf_write_en
+    output reg vf_write_en,
+    output reg stack_push,
+    output reg stack_pop
 );
 
     `include "cpu_defs.vh"
@@ -32,16 +34,18 @@ module control_unit(
     wire [3:0] op = ir[15:12];
 
     always @(*) begin
-        mem_addr_sel = 1'b0;
-        ir_hi_ld =     1'b0;
-        ir_lo_ld =     1'b0;
-        pc_sel =       PC_HOLD;
-        reg_write_en = 1'b0;
-        reg_wsel =     REG_SRC_NN;
-        i_sel =        I_HOLD;
-        se_start_draw = 1'b0;
+        mem_addr_sel   = 1'b0;
+        ir_hi_ld       = 1'b0;
+        ir_lo_ld       = 1'b0;
+        pc_sel         = PC_HOLD;
+        reg_write_en   = 1'b0;
+        reg_wsel       = REG_SRC_NN;
+        i_sel          = I_HOLD;
+        se_start_draw  = 1'b0;
         se_start_clear = 1'b0;
-        vf_write_en =  1'b0;
+        vf_write_en    = 1'b0;
+        stack_push     = 1'b0;
+        stack_pop      = 1'b0;
 
         case (state)
             IDLE: ;                          // no control signals asserted, default values are already set
@@ -56,7 +60,19 @@ module control_unit(
             end
             EXECUTE: begin
                 case (op)
+                    4'h0: begin
+                        if (ir == 16'h00E0) begin
+                            se_start_clear = 1'b1;
+                        end else if (ir == 16'h00EE) begin
+                            stack_pop = 1'b1;
+                            pc_sel = PC_STACK;
+                        end
+                    end
                     4'h1: pc_sel = PC_NNN;        // set to NNN code
+                    4'h2: begin
+                        stack_push = 1'b1;
+                        pc_sel = PC_NNN;
+                    end
                     4'h6: begin
                         reg_write_en = 1'b1;
                         reg_wsel =     REG_SRC_NN;
@@ -67,11 +83,6 @@ module control_unit(
                     end
                     4'hA: i_sel = I_NNN;
                     4'hD: se_start_draw = 1'b1;
-                    4'h0: begin
-                        if (ir == 16'h00E0) begin
-                            se_start_clear = 1'b1;
-                        end
-                    end
                     4'h3: begin
                         if (vx_eq_nn) pc_sel = PC_PLUS2;
                     end
@@ -84,7 +95,6 @@ module control_unit(
                     4'h9: begin
                         if (!vx_eq_vy) pc_sel = PC_PLUS2;
                     end
-
                     default: ;
                 endcase
             end

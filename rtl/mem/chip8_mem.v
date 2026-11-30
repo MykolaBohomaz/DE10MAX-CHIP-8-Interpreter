@@ -1,4 +1,6 @@
-module chip8_mem (
+module chip8_mem #(
+    parameter INIT_FILE = "mem/rom.hex"
+)(
     input wire        clk,
     input wire        rst_n,
     input wire [11:0] addr,
@@ -9,7 +11,7 @@ module chip8_mem (
 
     reg [7:0] mem [0:4095]; // 4k memory for chip 8
 
-    initial $readmemh("mem/rom.hex", mem);
+    initial $readmemh(INIT_FILE, mem);
 
     always @(posedge clk) begin
         if (write_en)
