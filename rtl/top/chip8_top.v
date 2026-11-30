@@ -70,6 +70,8 @@ module chip8_top (
     wire [11:0] i_reg;
     wire [15:0] ir;
     wire [3:0]  state;
+    wire        cpu_mem_we;
+    wire [7:0]  cpu_mem_wdata;
 
 
 //==========================================================================================
@@ -148,8 +150,8 @@ module chip8_top (
 //==========================================================================================
 
     assign ram_addr  = loading ? load_ram_addr  : (se_busy ? se_ram_addr : cpu_mem_addr);
-    assign ram_we    = loading ? load_ram_we    : 1'b0;
-    assign ram_wdata = loading ? load_ram_wdata : 8'd0;
+    assign ram_we    = loading ? load_ram_we    : (se_busy ? 1'b0 : cpu_mem_we);
+    assign ram_wdata = loading ? load_ram_wdata : cpu_mem_wdata;
 
     chip8_mem ram(
                 .clk(clk),
@@ -227,6 +229,8 @@ cpu u_cpu(
      .se_x(se_x),
      .se_y(se_y),
      .se_n(se_n),
+     .mem_write_en(cpu_mem_we),
+     .mem_wdata(cpu_mem_wdata),
      .mem_addr(cpu_mem_addr),
      .pc(pc),
      .i_reg(i_reg),
