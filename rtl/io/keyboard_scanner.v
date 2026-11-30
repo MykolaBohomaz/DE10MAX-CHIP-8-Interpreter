@@ -15,7 +15,7 @@ reg [15:0] temp1;
 reg [15:0] temp2;
 
 always@(posedge clk) begin
-  if(!rst_n) begin
+  if(rst_n) begin
       if(sample_cnt < 249999) begin
         sample_cnt <= sample_cnt + 1;
       end
@@ -38,14 +38,13 @@ always@(posedge clk)begin
 end
 
 always@(posedge clk)begin
-  if(rst) begin
+  if(!rst_n) begin
       keys <= 16'b0;
   end
   else begin
     if(sample_pulse) begin
       keys <= ~temp2;
-    end
-  end
+    end end
 end
 
 endmodule

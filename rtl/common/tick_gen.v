@@ -13,7 +13,7 @@ parameter LIM = 71428;
 
 
 always@(posedge clk) begin
-  if(!rst) begin
+  if(rst_n) begin
       if(tick_cnt < LIM) begin
         tick_cnt <= tick_cnt + 1;
       end

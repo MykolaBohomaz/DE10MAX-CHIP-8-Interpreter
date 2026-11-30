@@ -12,7 +12,7 @@ reg [15:0] tone_cont;
 
 
 always@(posedge clk) begin
-  if(!rst_n) begin
+  if(rst_n) begin
       if(tone_cont < 56817) begin
         tone_cont <= tone_cont + 1;
       end
