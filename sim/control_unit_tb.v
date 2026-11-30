@@ -35,6 +35,8 @@ module control_unit_tb;
     wire stack_push;
     wire stack_pop;
     wire vf_sel;
+    wire dt_write_en;
+    wire st_write_en;
 
     control_unit dut (
         .clk(clk),
@@ -57,10 +59,14 @@ module control_unit_tb;
         .vx_eq_vy(vx_eq_vy),
         .stack_push(stack_push),
         .stack_pop(stack_pop),
-        .vf_sel(vf_sel)
+        .vf_sel(vf_sel),
+        .dt_write_en(dt_write_en),
+        .st_write_en(st_write_en)
     );
 
     reg exp_vf_sel = 0;                         // expected vf_sel, only 1 in EXECUTE of an ALU op that writes VF
+    reg exp_dt_we  = 0;                         // expected dt_write_en, only 1 in EXECUTE of FX15
+    reg exp_st_we  = 0;                         // expected st_write_en, only 1 in EXECUTE of FX18
 
     integer errors = 0;
     integer checks = 0;
@@ -130,12 +136,16 @@ module control_unit_tb;
                 vf_write_en    !== exp_vfwe ||
                 stack_push     !== exp_push ||
                 stack_pop      !== exp_pop  ||
-                vf_sel         !== exp_vf_sel) begin
+                vf_sel         !== exp_vf_sel ||
+                dt_write_en    !== exp_dt_we  ||
+                st_write_en    !== exp_st_we) begin
                 errors = errors + 1;
                 $display("  FAIL @ %0t: expected %-7s sel=%b hi=%b lo=%b pc_sel=%0d rwe=%b rwsel=%0d isel=%0d sd=%b sc=%b vfwe=%b push=%b pop=%b vfsel=%b",
                          $time, name(exp_state), exp_sel, exp_hi, exp_lo, exp_pc, exp_rwe, exp_rwsel, exp_isel, exp_sd, exp_sc, exp_vfwe, exp_push, exp_pop, exp_vf_sel);
+                $display("                           dt_we=%b st_we=%b", exp_dt_we, exp_st_we);
                 $display("                       got %-7s sel=%b hi=%b lo=%b pc_sel=%0d rwe=%b rwsel=%0d isel=%0d sd=%b sc=%b vfwe=%b push=%b pop=%b vfsel=%b",
                          name(state), mem_addr_sel, ir_hi_ld, ir_lo_ld, pc_sel, reg_write_en, reg_wsel, i_sel, se_start_draw, se_start_clear, vf_write_en, stack_push, stack_pop, vf_sel);
+                $display("                           dt_we=%b st_we=%b", dt_write_en, st_write_en);
             end
         end
     endtask
@@ -174,6 +184,23 @@ module control_unit_tb;
             step;  exp_vf_sel = exp_vf;                 // vf_sel only goes high in EXECUTE
                    check(EXECUTE, 0, 0, 0, PC_HOLD, 1, REG_SRC_ALU, I_HOLD, 0, 0, exp_vf, 0, 0);
                    exp_vf_sel = 0;
+            step;  check(IDLE,    0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+        end
+    endtask
+
+    // run FX15 or FX18: EXECUTE only turns on the timer write, nothing else
+    task run_timer_instruction;
+        input exp_dt;                           // 1 = FX15 (DT = VX)
+        input exp_st;                           // 1 = FX18 (ST = VX)
+        begin
+            cpu_en = 1;
+            step;  cpu_en = 0;
+            check(FETCH1,  0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+            step;  check(FETCH2,  1, 1, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+            step;  check(FETCH3,  0, 0, 1, PC_PLUS2, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+            step;  exp_dt_we = exp_dt;  exp_st_we = exp_st;     // only high in EXECUTE
+                   check(EXECUTE, 0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+                   exp_dt_we = 0;  exp_st_we = 0;
             step;  check(IDLE,    0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
         end
     endtask
@@ -383,6 +410,21 @@ module control_unit_tb;
         ir = 16'h812F;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);
         ir = 16'hD124;  run_draw_instruction(0, 2);     // ends in 4 but is a draw: VF from collision (vf_sel = 0)
         ir = 16'h1124;  run_one_instruction(PC_NNN,  0, REG_SRC_NN, I_HOLD, 0, 0);   // 8 is not the first digit
+
+        // test 18: timers - FX07 writes VX from DT, FX15 writes DT, FX18 writes ST
+        $display("Test 18: FX07, FX15, FX18 timers");
+        ir = 16'hF307;  run_one_instruction(PC_HOLD, 1, REG_SRC_DT, I_HOLD, 0, 0);   // V3 = DT
+        ir = 16'hFF07;  run_one_instruction(PC_HOLD, 1, REG_SRC_DT, I_HOLD, 0, 0);   // VF = DT
+        ir = 16'hF315;  run_timer_instruction(1, 0);                                 // DT = V3
+        ir = 16'hF015;  run_timer_instruction(1, 0);                                 // DT = V0
+        ir = 16'hF318;  run_timer_instruction(0, 1);                                 // ST = V3
+        ir = 16'hFE18;  run_timer_instruction(0, 1);                                 // ST = VE
+        ir = 16'hF306;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);   // only exactly NN = 07 reads DT
+        ir = 16'hF314;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);   // only exactly NN = 15 writes DT
+        ir = 16'hF319;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);   // only exactly NN = 18 writes ST
+        ir = 16'hE315;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);   // 15 but not an F opcode
+        ir = 16'h6307;  run_one_instruction(PC_HOLD, 1, REG_SRC_NN, I_HOLD, 0, 0);   // 6XNN: 07 is just a number here
+        ir = 16'hF31E;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_VX_PLUS_I, 0, 0);  // FX1E still works next to the new rows
 
         $display("");
         if (errors == 0)

@@ -20,7 +20,9 @@ module control_unit(
     output reg se_start_clear,
     output reg vf_write_en,
     output reg stack_push,
-    output reg stack_pop
+    output reg stack_pop,
+    output reg dt_write_en,
+    output reg st_write_en
 );
 
     `include "cpu_defs.vh"
@@ -50,6 +52,8 @@ module control_unit(
         stack_push     = 1'b0;
         stack_pop      = 1'b0;
         vf_sel         = 1'b0;
+        dt_write_en    = 1'b0;
+        st_write_en    = 1'b0;
 
         case (state)
             IDLE: ;                          // no control signals asserted, default values are already set
@@ -123,6 +127,12 @@ module control_unit(
                         case (nn)
                             8'h1E: i_sel = I_VX_PLUS_I;
                             8'h29: i_sel = I_FONT;
+                            8'h07: begin
+                                reg_write_en = 1'b1;
+                                reg_wsel =     REG_SRC_DT;
+                            end
+                            8'h15: dt_write_en = 1'b1;
+                            8'h18: st_write_en = 1'b1;
                             default: ;
                         endcase
                     end

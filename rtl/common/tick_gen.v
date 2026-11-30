@@ -3,8 +3,8 @@
 
 module tick_gen (
   input wire  clk,
-  input wire  rst,
-  output wire  tick
+  input wire  rst_n,
+  output wire tick
 );
 
 reg [16:0] tick_cnt;
@@ -22,7 +22,7 @@ always@(posedge clk) begin
       end
 
   end
-  else begin 
+  else begin
     tick_cnt <= 0;
   end
 

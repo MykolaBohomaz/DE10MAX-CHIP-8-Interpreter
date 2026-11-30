@@ -4,9 +4,11 @@ module cpu(
     input wire cpu_en,
     input wire se_busy,
     input wire se_collision,
+    input wire timer_tick,
     input wire [7:0] mem_rdata,                 // the byte coming back from memory to be loaded into the IR
     input wire [7:0] rnd,
 
+    output wire sound_on,
     output wire se_start_draw,
     output wire se_start_clear,
     output wire [7:0]  se_x,
@@ -32,6 +34,9 @@ module cpu(
     wire stack_pop;
     wire alu_flag;
     wire vf_sel;
+    wire dt_write_en;
+    wire st_write_en;
+    wire [7:0] dt;
     wire [7:0] vf_wdata;
     wire [7:0] alu_result;
     wire [3:0] stack_sp;
@@ -70,7 +75,9 @@ module cpu(
         .vx_eq_vy(vx_eq_vy),
         .stack_push(stack_push),
         .stack_pop(stack_pop),
-        .vf_sel(vf_sel)
+        .vf_sel(vf_sel),
+        .dt_write_en(dt_write_en),
+        .st_write_en(st_write_en)
     );
 
     register_file rf (
@@ -106,6 +113,17 @@ module cpu(
         .result(alu_result)
     );
 
+    timers timer_u (
+        .clk(clk),
+        .rst_n(rst_n),
+        .dt_write_en(dt_write_en),
+        .st_write_en(st_write_en),
+        .timer_tick(timer_tick),
+        .vx(vx),
+        .sound_on(sound_on),
+        .dt(dt)
+    );
+
     assign se_x = vx;          // sprite x position = value of VX
     assign se_y = vy;          // sprite y position = value of VY
     assign se_n = ir[3:0];     // sprite height = the N in DXYN
@@ -133,6 +151,7 @@ module cpu(
             REG_SRC_ADD:  reg_wdata = vx + nn;
             REG_SRC_RAND: reg_wdata = rnd & nn;
             REG_SRC_ALU:  reg_wdata = alu_result;
+            REG_SRC_DT:   reg_wdata = dt;
             default:      reg_wdata = nn;
         endcase
     end

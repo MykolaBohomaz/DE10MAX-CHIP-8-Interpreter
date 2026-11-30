@@ -15,6 +15,7 @@ module cpu_tb;
     reg         clk;
     reg         rst_n;
     reg         cpu_en;
+    reg         timer_tick;          // the 60 Hz pulse, driven by the tb (0 for tests 1-5)
 
     wire [11:0] mem_addr;
     wire [7:0]  mem_rdata;
@@ -22,6 +23,7 @@ module cpu_tb;
     wire [11:0] i_reg;
     wire [15:0] ir;
     wire [3:0]  state;
+    wire        sound_on;
 
     // sprite engine outputs of the cpu (not used in this tb)
     wire        se_start_draw;
@@ -63,6 +65,8 @@ module cpu_tb;
         .mem_rdata(mem_rdata),
         .se_busy(1'b0),               // no sprite engine: never busy
         .se_collision(1'b0),
+        .timer_tick(timer_tick),
+        .sound_on(sound_on),
         .rnd(8'hA5),                  // fixed "random" number, no LFSR in this tb
         .se_start_draw(se_start_draw),
         .se_start_clear(se_start_clear),
@@ -241,10 +245,64 @@ module cpu_tb;
         end
     endtask
 
+    task run_instruction;            // run one instruction from memory and check its IR
+        input [15:0] expected_ir;
+        input        tick_in_execute;   // 1 = also send a timer tick on the same clock as EXECUTE
+        begin
+            cpu_en = 1;
+            step;
+            cpu_en = 0;
+
+            // wait until the FSM reaches EXECUTE (with a timeout)
+            wait_clocks = 0;
+            while (state !== EXECUTE && wait_clocks < 20) begin
+                step;
+                wait_clocks = wait_clocks + 1;
+            end
+
+            if (state !== EXECUTE) begin
+                errors = errors + 1;
+                $display("  FAIL @ %0t: %h never reached EXECUTE (state = %b)", $time, expected_ir, state);
+            end else begin
+                check_value("IR", ir, expected_ir);
+            end
+
+            timer_tick = tick_in_execute;
+            step;                                                           // instruction finished (IDLE)
+            timer_tick = 0;
+            step;
+        end
+    endtask
+
+    task send_ticks;                 // send n timer ticks, one clock each, with a gap between them
+        input integer n;
+        integer t;
+        begin
+            for (t = 0; t < n; t = t + 1) begin
+                timer_tick = 1;
+                step;
+                timer_tick = 0;
+                step;
+            end
+        end
+    endtask
+
+    task check_timers;               // check DT, ST and sound_on at the same time
+        input [7:0] exp_dt;
+        input [7:0] exp_st;
+        begin
+            $display("  DT=%h  ST=%h  sound_on=%b", dut.dt, dut.timer_u.st, sound_on);
+            check_value("DT", {8'h00, dut.dt}, {8'h00, exp_dt});
+            check_value("ST", {8'h00, dut.timer_u.st}, {8'h00, exp_st});
+            check_value("sound_on", {15'h0000, sound_on}, {15'h0000, (exp_st != 8'h00)});
+        end
+    endtask
+
     // test
     initial begin
         rst_n  = 0;
         cpu_en = 0;
+        timer_tick = 0;
 
         // test 1: reset values
         $display("Test 1: reset");
@@ -434,6 +492,63 @@ module cpu_tb;
         check_value("VD", {8'h00, dut.rf.v[13]}, 16'h00FF);
         check_value("VE", {8'h00, dut.rf.v[14]}, 16'h0000);    // never written
         check_value("VF", {8'h00, dut.rf.v[15]}, 16'h0001);    // the flag won, not the sum (00)
+
+        // test 6: timers - FX07, FX15, FX18
+        $display("Test 6: timer program");
+        load_word(12'h200, 16'h6005);   // V0 = 05
+        load_word(12'h202, 16'hF015);   // DT = V0 = 05
+        load_word(12'h204, 16'hF107);   // V1 = DT
+        load_word(12'h206, 16'h6203);   // V2 = 03
+        load_word(12'h208, 16'hF218);   // ST = V2 = 03, sound on
+        load_word(12'h20A, 16'hF307);   // V3 = DT
+        load_word(12'h20C, 16'hF407);   // V4 = DT
+        load_word(12'h20E, 16'h6A3C);   // VA = 3C
+        load_word(12'h210, 16'hFA15);   // DT = VA = 3C (the tb sends a tick on the same clock)
+        load_word(12'h212, 16'hFB07);   // VB = DT
+        load_word(12'h214, 16'h1214);   // jump to self (stop here)
+
+        rst_n = 0;                      // reset: PC back to 200, registers and timers back to 0
+        step; step;
+        rst_n = 1;
+        step;
+        check_timers(8'h00, 8'h00);     // timers start at 0, no sound
+
+        run_instruction(16'h6005, 0);
+        run_instruction(16'hF015, 0);
+        check_timers(8'h05, 8'h00);     // DT loaded from V0
+        run_instruction(16'hF107, 0);
+        check_value("V1", {8'h00, dut.rf.v[1]}, 16'h0005);     // no ticks yet: still 05
+
+        run_instruction(16'h6203, 0);
+        run_instruction(16'hF218, 0);
+        check_timers(8'h05, 8'h03);     // ST loaded, sound on
+
+        send_ticks(2);                  // both timers count down together
+        check_timers(8'h03, 8'h01);     // 05 - 2, 03 - 2: sound still on
+
+        run_instruction(16'hF307, 0);
+        check_value("V3", {8'h00, dut.rf.v[3]}, 16'h0003);     // V3 = DT after 2 ticks
+
+        send_ticks(1);
+        check_timers(8'h02, 8'h00);     // ST reached 0: sound off
+
+        send_ticks(5);                  // more ticks than DT has left
+        check_timers(8'h00, 8'h00);     // both stop at 0, they do not wrap to FF
+
+        run_instruction(16'hF407, 0);
+        check_value("V4", {8'h00, dut.rf.v[4]}, 16'h0000);     // V4 = DT = 0
+
+        run_instruction(16'h6A3C, 0);
+        run_instruction(16'hFA15, 1);   // tick on the same clock as the write
+        check_timers(8'h3C, 8'h00);     // the write wins: 3C, not 3B
+
+        send_ticks(1);
+        check_timers(8'h3B, 8'h00);     // and counts down from 3C after that
+        run_instruction(16'hFB07, 0);
+        check_value("VB", {8'h00, dut.rf.v[11]}, 16'h003B);    // VB = DT
+
+        run_instruction(16'h1214, 0);
+        check_value("PC final", {4'h0, pc}, 16'h0214);
 
         $display("");
         if (errors == 0)
