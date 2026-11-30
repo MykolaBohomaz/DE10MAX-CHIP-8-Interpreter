@@ -10,6 +10,7 @@ module cpu_tb;
     parameter N_INSTR    = 20;      // 15 instructions of the 0123 program + 5 repeats of the jump
 
     localparam EXECUTE = 4'b0100;   // same code as in control_unit.v
+    localparam IDLE    = 4'b0000;
 
     // signals
     reg         clk;
@@ -20,6 +21,8 @@ module cpu_tb;
 
     wire [11:0] mem_addr;
     wire [7:0]  mem_rdata;
+    wire        mem_write_en;        // the cpu writes memory now (FX33, FX55)
+    wire [7:0]  mem_wdata;
     wire [11:0] pc;
     wire [11:0] i_reg;
     wire [15:0] ir;
@@ -76,6 +79,8 @@ module cpu_tb;
         .se_y(se_y),
         .se_n(se_n),
         .mem_addr(mem_addr),
+        .mem_write_en(mem_write_en),
+        .mem_wdata(mem_wdata),
         .pc(pc),
         .i_reg(i_reg),
         .ir(ir),
@@ -85,8 +90,8 @@ module cpu_tb;
     chip8_mem mem (
         .clk(clk),
         .addr(mem_addr),
-        .write_en(1'b0),              // no writes yet
-        .data_in(8'h00),
+        .write_en(mem_write_en),      // writes come from the cpu (FX33, FX55)
+        .data_in(mem_wdata),
         .data_out(mem_rdata)
     );
 
@@ -270,8 +275,16 @@ module cpu_tb;
             end
 
             timer_tick = tick_in_execute;
-            step;                                                           // instruction finished (IDLE)
+            step;
             timer_tick = 0;
+
+            // wait until the instruction is finished: back in IDLE
+            // (one clock for most instructions, more for the MEM loops)
+            wait_clocks = 0;
+            while (state !== IDLE && wait_clocks < 40) begin
+                step;
+                wait_clocks = wait_clocks + 1;
+            end
             step;
         end
     endtask
@@ -614,6 +627,92 @@ module cpu_tb;
         check_value("V5", {8'h00, dut.rf.v[5]},  16'h0000);    // skipped
         check_value("VB", {8'h00, dut.rf.v[11]}, 16'h0001);    // ran
         keys = 16'h0000;
+
+        // test 8: memory - FX55, FX33, FX65
+        $display("Test 8: memory program");
+        load_word(12'h200, 16'h6012);   // V0 = 12
+        load_word(12'h202, 16'h619C);   // V1 = 9C
+        load_word(12'h204, 16'h6207);   // V2 = 07
+        load_word(12'h206, 16'hA300);   // I = 300
+        load_word(12'h208, 16'hF255);   // mem[300..302] = V0..V2
+        load_word(12'h20A, 16'h639C);   // V3 = 9C (156)
+        load_word(12'h20C, 16'hA310);   // I = 310
+        load_word(12'h20E, 16'hF333);   // mem[310..312] = 1, 5, 6
+        load_word(12'h210, 16'h6407);   // V4 = 07
+        load_word(12'h212, 16'hA320);   // I = 320
+        load_word(12'h214, 16'hF433);   // mem[320..322] = 0, 0, 7
+        load_word(12'h216, 16'h6000);   // V0 = 00
+        load_word(12'h218, 16'h6100);   // V1 = 00
+        load_word(12'h21A, 16'h6200);   // V2 = 00
+        load_word(12'h21C, 16'hA300);   // I = 300
+        load_word(12'h21E, 16'hF165);   // V0..V1 = mem[300..301] (V2 must stay 00)
+        load_word(12'h220, 16'hA310);   // I = 310
+        load_word(12'h222, 16'hF265);   // V0..V2 = mem[310..312]
+        load_word(12'h224, 16'h1224);   // jump to self (stop here)
+
+        // fill the areas around the writes with AA, so a missing or extra write shows up
+        for (k = 12'h300; k < 12'h330; k = k + 1)
+            mem.mem[k] = 8'hAA;
+
+        rst_n = 0;                      // reset: PC back to 200, registers back to 0
+        step; step;
+        rst_n = 1;
+        step;
+
+        run_instruction(16'h6012, 0);
+        run_instruction(16'h619C, 0);
+        run_instruction(16'h6207, 0);
+        run_instruction(16'hA300, 0);
+        run_instruction(16'hF255, 0);
+        $display("  F255: mem[300..303] = %h %h %h %h", mem.mem[12'h300], mem.mem[12'h301], mem.mem[12'h302], mem.mem[12'h303]);
+        check_value("mem 300", {8'h00, mem.mem[12'h300]}, 16'h0012);
+        check_value("mem 301", {8'h00, mem.mem[12'h301]}, 16'h009C);
+        check_value("mem 302", {8'h00, mem.mem[12'h302]}, 16'h0007);
+        check_value("mem 303", {8'h00, mem.mem[12'h303]}, 16'h00AA);   // only X + 1 bytes written
+        check_value("I after", {4'h0, i_reg}, 16'h0300);                // I is not changed (modern behaviour)
+        check_value("PC after", {4'h0, pc}, 16'h020A);
+
+        run_instruction(16'h639C, 0);
+        run_instruction(16'hA310, 0);
+        run_instruction(16'hF333, 0);
+        $display("  F333: mem[310..313] = %h %h %h %h", mem.mem[12'h310], mem.mem[12'h311], mem.mem[12'h312], mem.mem[12'h313]);
+        check_value("mem 310", {8'h00, mem.mem[12'h310]}, 16'h0001);   // 156: hundreds
+        check_value("mem 311", {8'h00, mem.mem[12'h311]}, 16'h0005);   // tens
+        check_value("mem 312", {8'h00, mem.mem[12'h312]}, 16'h0006);   // ones
+        check_value("mem 313", {8'h00, mem.mem[12'h313]}, 16'h00AA);   // always exactly 3 bytes
+        check_value("I after", {4'h0, i_reg}, 16'h0310);
+
+        run_instruction(16'h6407, 0);
+        run_instruction(16'hA320, 0);
+        run_instruction(16'hF433, 0);
+        $display("  F433: mem[320..322] = %h %h %h", mem.mem[12'h320], mem.mem[12'h321], mem.mem[12'h322]);
+        check_value("mem 320", {8'h00, mem.mem[12'h320]}, 16'h0000);   // 7: the leading zeros are written too
+        check_value("mem 321", {8'h00, mem.mem[12'h321]}, 16'h0000);
+        check_value("mem 322", {8'h00, mem.mem[12'h322]}, 16'h0007);
+
+        run_instruction(16'h6000, 0);
+        run_instruction(16'h6100, 0);
+        run_instruction(16'h6200, 0);
+        run_instruction(16'hA300, 0);
+        run_instruction(16'hF165, 0);
+        $display("  F165: V0=%h V1=%h V2=%h", dut.rf.v[0], dut.rf.v[1], dut.rf.v[2]);
+        check_value("V0", {8'h00, dut.rf.v[0]}, 16'h0012);
+        check_value("V1", {8'h00, dut.rf.v[1]}, 16'h009C);
+        check_value("V2", {8'h00, dut.rf.v[2]}, 16'h0000);    // only V0..V1 loaded
+        check_value("I after", {4'h0, i_reg}, 16'h0300);
+
+        run_instruction(16'hA310, 0);
+        run_instruction(16'hF265, 0);
+        $display("  F265: V0=%h V1=%h V2=%h", dut.rf.v[0], dut.rf.v[1], dut.rf.v[2]);
+        check_value("V0", {8'h00, dut.rf.v[0]}, 16'h0001);    // the BCD digits of 156
+        check_value("V1", {8'h00, dut.rf.v[1]}, 16'h0005);
+        check_value("V2", {8'h00, dut.rf.v[2]}, 16'h0006);
+        check_value("V3", {8'h00, dut.rf.v[3]}, 16'h009C);    // not touched
+        check_value("V4", {8'h00, dut.rf.v[4]}, 16'h0007);    // not touched
+
+        run_instruction(16'h1224, 0);
+        check_value("PC final", {4'h0, pc}, 16'h0224);
+        check_value("mem 208", {8'h00, mem.mem[12'h208]}, 16'h00F2);   // the program itself was not overwritten
 
         $display("");
         if (errors == 0)

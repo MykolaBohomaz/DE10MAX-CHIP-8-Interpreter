@@ -12,6 +12,8 @@ module control_unit_tb;
     localparam FETCH3  = 4'b0011;
     localparam EXECUTE   = 4'b0100;
     localparam DRAW_WAIT = 4'b0110;
+    localparam MEM       = 4'b0101;
+    localparam MEM_LOAD  = 4'b1001;
 
     reg clk;
     reg rst_n;
@@ -21,9 +23,15 @@ module control_unit_tb;
     reg vx_eq_nn;                               // driven by the tb, pretends to be the comparators in cpu.v
     reg vx_eq_vy;
     reg key_pressed;                            // driven by the tb, pretends to be keys[vx[3:0]] in cpu.v
+    reg [3:0] mem_cnt;                          // the tb's copy of the counter in cpu.v (see below)
 
     wire [3:0] state;
-    wire mem_addr_sel;
+    wire [1:0] mem_addr_sel;                    // 2 bits now: MA_PC, MA_PC1, MA_I_CNT
+    wire mem_write_en;
+    wire mem_wsel;
+    wire cnt_clr;
+    wire cnt_inc;
+    wire reg_idx_cnt;
     wire ir_hi_ld;
     wire ir_lo_ld;
     wire [2:0] pc_sel;
@@ -63,12 +71,31 @@ module control_unit_tb;
         .stack_pop(stack_pop),
         .vf_sel(vf_sel),
         .dt_write_en(dt_write_en),
-        .st_write_en(st_write_en)
+        .st_write_en(st_write_en),
+        .mem_write_en(mem_write_en),
+        .mem_wsel(mem_wsel),
+        .cnt_clr(cnt_clr),
+        .cnt_inc(cnt_inc),
+        .reg_idx_cnt(reg_idx_cnt),
+        .mem_cnt(mem_cnt)
     );
+
+    // the counter, copied from cpu.v: the control unit clears it and counts it up,
+    // and reads it back through mem_cnt to know when the MEM loop is done
+    always @(posedge clk) begin
+        if (!rst_n)       mem_cnt <= 4'd0;
+        else if (cnt_clr) mem_cnt <= 4'd0;
+        else if (cnt_inc) mem_cnt <= mem_cnt + 4'd1;
+    end
 
     reg exp_vf_sel = 0;                         // expected vf_sel, only 1 in EXECUTE of an ALU op that writes VF
     reg exp_dt_we  = 0;                         // expected dt_write_en, only 1 in EXECUTE of FX15
     reg exp_st_we  = 0;                         // expected st_write_en, only 1 in EXECUTE of FX18
+    reg exp_mem_we  = 0;                        // expected mem_write_en, only 1 in MEM of FX33 / FX55
+    reg exp_mem_wsel = 0;                       // expected mem_wsel, 1 = BCD digit (FX33)
+    reg exp_cnt_clr = 0;                        // expected cnt_clr, only 1 in EXECUTE of FX33 / FX55 / FX65
+    reg exp_cnt_inc = 0;                        // expected cnt_inc, 1 in the MEM states except on the last byte
+    reg exp_reg_idx = 0;                        // expected reg_idx_cnt, 1 = use V[cnt] instead of VX
 
     integer errors = 0;
     integer checks = 0;
@@ -104,6 +131,8 @@ module control_unit_tb;
                 FETCH3:  name = "FETCH3";
                 EXECUTE: name = "EXECUTE";
                 DRAW_WAIT: name = "DRAW_W";
+                MEM:     name = "MEM";
+                MEM_LOAD: name = "MEM_LD";
                 default: name = "???";
             endcase
         end
@@ -111,7 +140,7 @@ module control_unit_tb;
 
     task check;                                 // compare the state and all control signals with expected values.
         input [3:0] exp_state;
-        input       exp_sel;
+        input [1:0] exp_sel;                    // expected mem_addr_sel
         input       exp_hi;
         input       exp_lo;
         input [2:0] exp_pc;
@@ -140,14 +169,21 @@ module control_unit_tb;
                 stack_pop      !== exp_pop  ||
                 vf_sel         !== exp_vf_sel ||
                 dt_write_en    !== exp_dt_we  ||
-                st_write_en    !== exp_st_we) begin
+                st_write_en    !== exp_st_we  ||
+                mem_write_en   !== exp_mem_we ||
+                mem_wsel       !== exp_mem_wsel ||
+                cnt_clr        !== exp_cnt_clr ||
+                cnt_inc        !== exp_cnt_inc ||
+                reg_idx_cnt    !== exp_reg_idx) begin
                 errors = errors + 1;
                 $display("  FAIL @ %0t: expected %-7s sel=%b hi=%b lo=%b pc_sel=%0d rwe=%b rwsel=%0d isel=%0d sd=%b sc=%b vfwe=%b push=%b pop=%b vfsel=%b",
                          $time, name(exp_state), exp_sel, exp_hi, exp_lo, exp_pc, exp_rwe, exp_rwsel, exp_isel, exp_sd, exp_sc, exp_vfwe, exp_push, exp_pop, exp_vf_sel);
-                $display("                           dt_we=%b st_we=%b", exp_dt_we, exp_st_we);
+                $display("                           dt_we=%b st_we=%b mem_we=%b mem_wsel=%b cnt_clr=%b cnt_inc=%b reg_idx=%b",
+                         exp_dt_we, exp_st_we, exp_mem_we, exp_mem_wsel, exp_cnt_clr, exp_cnt_inc, exp_reg_idx);
                 $display("                       got %-7s sel=%b hi=%b lo=%b pc_sel=%0d rwe=%b rwsel=%0d isel=%0d sd=%b sc=%b vfwe=%b push=%b pop=%b vfsel=%b",
                          name(state), mem_addr_sel, ir_hi_ld, ir_lo_ld, pc_sel, reg_write_en, reg_wsel, i_sel, se_start_draw, se_start_clear, vf_write_en, stack_push, stack_pop, vf_sel);
-                $display("                           dt_we=%b st_we=%b", dt_write_en, st_write_en);
+                $display("                           dt_we=%b st_we=%b mem_we=%b mem_wsel=%b cnt_clr=%b cnt_inc=%b reg_idx=%b",
+                         dt_write_en, st_write_en, mem_write_en, mem_wsel, cnt_clr, cnt_inc, reg_idx_cnt);
             end
         end
     endtask
@@ -203,6 +239,52 @@ module control_unit_tb;
             step;  exp_dt_we = exp_dt;  exp_st_we = exp_st;     // only high in EXECUTE
                    check(EXECUTE, 0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
                    exp_dt_we = 0;  exp_st_we = 0;
+            step;  check(IDLE,    0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+        end
+    endtask
+
+    // run FX33, FX55 or FX65 and check every clock of the MEM loop.
+    // FX33 always writes 3 bytes; FX55 / FX65 handle X + 1 registers (X = ir[11:8]).
+    // FX33 / FX55: one MEM clock per byte. FX65: MEM then MEM_LOAD for each byte
+    task run_mem_instruction;
+        integer nbytes;
+        integer b;
+        begin
+            nbytes = (ir[7:0] == 8'h33) ? 3 : ir[11:8] + 1;
+
+            cpu_en = 1;
+            step;  cpu_en = 0;
+            check(FETCH1,  0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+            step;  check(FETCH2,  1, 1, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+            step;  check(FETCH3,  0, 0, 1, PC_PLUS2, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+            step;  exp_cnt_clr = 1;                     // EXECUTE only clears the counter
+                   check(EXECUTE, 0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+                   exp_cnt_clr = 0;
+
+            for (b = 0; b < nbytes; b = b + 1) begin
+                exp_cnt_inc = (b != nbytes - 1);        // count up, except on the last byte
+                step;
+                if (mem_cnt !== b) begin
+                    errors = errors + 1;
+                    $display("  FAIL @ %0t: byte %0d but mem_cnt = %0d", $time, b, mem_cnt);
+                end
+                if (ir[7:0] == 8'h33) begin             // write a BCD digit to I + cnt
+                    exp_mem_we = 1;  exp_mem_wsel = 1;
+                    check(MEM,      MA_I_CNT, 0, 0, PC_HOLD, 0, REG_SRC_NN,  I_HOLD, 0, 0, 0, 0, 0);
+                end else if (ir[7:0] == 8'h55) begin    // write V[cnt] to I + cnt
+                    exp_mem_we = 1;  exp_reg_idx = 1;
+                    check(MEM,      MA_I_CNT, 0, 0, PC_HOLD, 0, REG_SRC_NN,  I_HOLD, 0, 0, 0, 0, 0);
+                end else begin                          // FX65: put I + cnt out, then write V[cnt]
+                    exp_cnt_inc = 0;                    // MEM does not count, MEM_LOAD does
+                    check(MEM,      MA_I_CNT, 0, 0, PC_HOLD, 0, REG_SRC_NN,  I_HOLD, 0, 0, 0, 0, 0);
+                    exp_cnt_inc = (b != nbytes - 1);
+                    step;
+                    exp_reg_idx = 1;
+                    check(MEM_LOAD, MA_I_CNT, 0, 0, PC_HOLD, 1, REG_SRC_MEM, I_HOLD, 0, 0, 0, 0, 0);
+                end
+                exp_mem_we = 0;  exp_mem_wsel = 0;  exp_reg_idx = 0;  exp_cnt_inc = 0;
+            end
+
             step;  check(IDLE,    0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
         end
     endtask
@@ -302,7 +384,7 @@ module control_unit_tb;
         ir = 16'h7001;  run_one_instruction(PC_HOLD, 1, REG_SRC_ADD, I_HOLD, 0, 0);   // ends in 1, but is not a jump (7XNN: writes VX)
         ir = 16'h2345;  run_one_instruction(PC_NNN, 0, REG_SRC_NN, I_HOLD, 1, 0);    // 2NNN: call (push + jump), not a plain jump
         ir = 16'h00E0;  run_draw_instruction(1, 3);                       // 00E0: clear, no jump
-        ir = 16'hF155;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);
+        ir = 16'hF155;  run_mem_instruction;                              // FX55: memory loop, no jump
 
         // test 11: 6XNN and 7XNN write VX, other opcodes do not write a register
         $display("Test 11: register writes (6XNN, 7XNN)");
@@ -384,7 +466,7 @@ module control_unit_tb;
         ir = 16'hF029;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN,   I_FONT,      0, 0);  // I = font sprite of V0
         ir = 16'hF11F;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN,   I_HOLD,      0, 0);  // only exactly NN = 1E adds to I
         ir = 16'hF128;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN,   I_HOLD,      0, 0);  // only exactly NN = 29 is the font
-        ir = 16'hF155;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN,   I_HOLD,      0, 0);  // FX55: not implemented yet
+        ir = 16'hF155;  run_mem_instruction;                                                 // FX55: memory loop, not an I change
         ir = 16'hE21E;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN,   I_HOLD,      0, 0);  // 1E but not an F opcode
         ir = 16'h1B00;  run_one_instruction(PC_NNN,   0, REG_SRC_NN,   I_HOLD,      0, 0);  // plain jump: no V0 added
         vx_eq_nn = 1; vx_eq_vy = 1;                     // flags set: BNNN must still always jump
@@ -448,6 +530,24 @@ module control_unit_tb;
         ir = 16'h3123;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD, 0, 0);   // 3XNN must ignore key_pressed
         ir = 16'h6123;  run_one_instruction(PC_HOLD,  1, REG_SRC_NN, I_HOLD, 0, 0);   // 6XNN must ignore key_pressed
         key_pressed = 0;
+
+        // test 20: MEM states - FX33 (BCD), FX55 (store V0..VX), FX65 (load V0..VX)
+        $display("Test 20: FX33, FX55, FX65 memory loops");
+        ir = 16'hF333;  run_mem_instruction;            // always 3 bytes
+        ir = 16'hF033;  run_mem_instruction;            // X = 0: still 3 bytes for FX33
+        ir = 16'hF255;  run_mem_instruction;            // V0, V1, V2
+        ir = 16'hF055;  run_mem_instruction;            // X = 0: only V0, the first byte is the last
+        ir = 16'hFF55;  run_mem_instruction;            // all 16 registers: the counter goes all the way to F
+        ir = 16'hF165;  run_mem_instruction;            // V0, V1
+        ir = 16'hF065;  run_mem_instruction;            // only V0
+        ir = 16'hFF65;  run_mem_instruction;            // all 16 registers
+        ir = 16'hF334;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);   // only exactly NN = 33
+        ir = 16'hF356;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);   // only exactly NN = 55
+        ir = 16'hF364;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);   // only exactly NN = 65
+        ir = 16'hE355;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);   // 55 but not an F opcode
+        ir = 16'h6365;  run_one_instruction(PC_HOLD, 1, REG_SRC_NN, I_HOLD, 0, 0);   // 6XNN: 65 is just a number
+        ir = 16'hD015;  run_draw_instruction(0, 2);                                  // a draw still goes to DRAW_WAIT, not MEM
+        ir = 16'h00E0;  run_draw_instruction(1, 2);                                  // and so does a clear
 
         $display("");
         if (errors == 0)

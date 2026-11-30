@@ -12,10 +12,12 @@ module cpu(
     output wire sound_on,
     output wire se_start_draw,
     output wire se_start_clear,
+    output wire mem_write_en,
+    output wire [7:0]  mem_wdata,
     output wire [7:0]  se_x,
     output wire [7:0]  se_y,
     output wire [3:0]  se_n,
-    output wire [11:0] mem_addr,
+    output reg  [11:0] mem_addr,
     output reg  [11:0] pc,
     output reg  [11:0] i_reg,
     output reg  [15:0] ir,
@@ -24,7 +26,6 @@ module cpu(
 
     `include "cpu_defs.vh"
 
-    wire mem_addr_sel;
     wire ir_hi_ld;
     wire ir_lo_ld;
     wire reg_write_en;
@@ -38,10 +39,17 @@ module cpu(
     wire dt_write_en;
     wire st_write_en;
     wire key_pressed;
-    wire [7:0] dt;
-    wire [7:0] vf_wdata;
-    wire [7:0] alu_result;
-    wire [3:0] stack_sp;
+    wire cnt_clr;
+    wire cnt_inc;
+    wire reg_idx_cnt;
+    wire mem_wsel;
+    wire [1:0]  mem_addr_sel;
+    wire [3:0]  reg_raddr_a;
+    wire [3:0]  reg_waddr;
+    wire [7:0]  dt;
+    wire [7:0]  vf_wdata;
+    wire [7:0]  alu_result;
+    wire [3:0]  stack_sp;
     wire [1:0]  i_sel;
     wire [2:0]  reg_wsel;
     wire [2:0]  pc_sel;
@@ -52,9 +60,11 @@ module cpu(
     wire [3:0]  y  = ir[7:4];
     wire [7:0]  nn = ir[7:0];
     wire [11:0] stack_top;
+    reg  [7:0]  bcd_digit;
     reg  [7:0]  reg_wdata;
     reg  [11:0] pc_next;
     reg  [11:0] i_next;
+    reg  [3:0]  mem_cnt;
 
     control_unit cu (
         .clk(clk),
@@ -80,15 +90,21 @@ module cpu(
         .stack_pop(stack_pop),
         .vf_sel(vf_sel),
         .dt_write_en(dt_write_en),
-        .st_write_en(st_write_en)
+        .st_write_en(st_write_en),
+        .mem_write_en(mem_write_en),
+        .reg_idx_cnt(reg_idx_cnt),
+        .cnt_clr(cnt_clr),
+        .cnt_inc(cnt_inc),
+        .mem_wsel(mem_wsel),
+        .mem_cnt(mem_cnt)
     );
 
     register_file rf (
         .clk(clk),
         .rst_n(rst_n),
-        .raddr_a(x),
+        .raddr_a(reg_raddr_a),
         .raddr_b(y),
-        .waddr(x),
+        .waddr(reg_waddr),
         .write_en(reg_write_en),
         .wdata(reg_wdata),
         .vf_write_en(vf_write_en),
@@ -135,8 +151,11 @@ module cpu(
     assign vx_eq_vy = (vx == vy);
     assign key_pressed = keys[vx[3:0]];
 
-    assign mem_addr = (mem_addr_sel) ? pc + 12'd1 : pc;
     assign vf_wdata = (vf_sel) ? {7'b0 , alu_flag} : {7'b0 , se_collision};
+    assign reg_raddr_a = (reg_idx_cnt) ? mem_cnt : x;
+    assign reg_waddr  = (reg_idx_cnt) ? mem_cnt : x;
+
+    assign mem_wdata = (mem_wsel) ? bcd_digit : vx;
 
     always @(*) begin
         case (pc_sel)
@@ -156,6 +175,7 @@ module cpu(
             REG_SRC_RAND: reg_wdata = rnd & nn;
             REG_SRC_ALU:  reg_wdata = alu_result;
             REG_SRC_DT:   reg_wdata = dt;
+            REG_SRC_MEM:  reg_wdata = mem_rdata;
             default:      reg_wdata = nn;
         endcase
     end
@@ -170,11 +190,30 @@ module cpu(
         endcase
     end
 
+    always @(*) begin
+        case (mem_addr_sel)
+            MA_PC:    mem_addr = pc;
+            MA_PC1:   mem_addr = pc + 12'd1;
+            MA_I_CNT: mem_addr = i_reg + mem_cnt;
+            default:  mem_addr = pc;
+        endcase
+    end
+
+    always @(*) begin
+        case (mem_cnt)
+            4'd0:    bcd_digit = vx / 100;                           // the hunderds
+            4'd1:    bcd_digit = (vx / 10) % 10;                     // the tens
+            4'd2:    bcd_digit = vx % 10;                            // the ones
+            default: bcd_digit = 8'd0;                               // defualt case
+        endcase
+    end
+
     always @(posedge clk) begin
         if (!rst_n) begin
-            pc     <= 12'h200;                       // start of program memory NOT 0!
-            ir     <= 16'h0000;
-            i_reg  <= 12'h000;
+            pc      <= 12'h200;                       // start of program memory NOT 0!
+            ir      <= 16'h0000;
+            i_reg   <= 12'h000;
+            mem_cnt <= 4'h0;
         end else begin
             pc     <= pc_next;
             i_reg  <= i_next;
@@ -183,6 +222,11 @@ module cpu(
             end
             if (ir_lo_ld) begin
                 ir[7:0] <= mem_rdata;
+            end
+            if (cnt_clr) begin
+                mem_cnt <= 4'h0;
+            end else if (cnt_inc) begin
+                mem_cnt <= mem_cnt + 4'h1;
             end
         end
     end

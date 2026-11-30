@@ -6,11 +6,17 @@ module control_unit(
     input wire vx_eq_nn,
     input wire vx_eq_vy,
     input wire key_pressed,
+    input wire [3:0]  mem_cnt,
     input wire [15:0] ir,
 
+    output reg mem_write_en,
+    output reg mem_wsel,
+    output reg cnt_clr,
+    output reg cnt_inc,
+    output reg reg_idx_cnt,
     output reg vf_sel,
     output reg [3:0] state,
-    output reg mem_addr_sel,
+    output reg [1:0] mem_addr_sel,
     output reg ir_hi_ld,
     output reg ir_lo_ld,
     output reg [2:0] pc_sel,
@@ -28,19 +34,25 @@ module control_unit(
 
     `include "cpu_defs.vh"
 
-    localparam IDLE =      4'b0000;
-    localparam FETCH1 =    4'b0001;
-    localparam FETCH2 =    4'b0010;
-    localparam FETCH3 =    4'b0011;
-    localparam EXECUTE =   4'b0100;
-    localparam DRAW_WAIT = 4'b0110;
+    localparam IDLE =        4'b0000;
+    localparam FETCH1 =      4'b0001;
+    localparam FETCH2 =      4'b0010;
+    localparam FETCH3 =      4'b0011;
+    localparam EXECUTE =     4'b0100;
+    localparam MEM =         4'b0101;
+    localparam DRAW_WAIT =   4'b0110;
+    localparam VBLANK_WAIT = 4'b0111;
+    localparam KEY_WAIT    = 4'b1000;
+    localparam MEM_LOAD    = 4'b1001;
 
     wire [3:0] op = ir[15:12];
     wire [7:0] nn = ir[7:0];
     wire [3:0] n  = ir[3:0];
+    wire [3:0] x  = ir[11:8];
+    wire       mem_last = (nn == 8'h33) ? (mem_cnt == 4'd2) : (mem_cnt == x);
 
     always @(*) begin
-        mem_addr_sel   = 1'b0;
+        mem_addr_sel   = MA_PC;
         ir_hi_ld       = 1'b0;
         ir_lo_ld       = 1'b0;
         pc_sel         = PC_HOLD;
@@ -55,12 +67,17 @@ module control_unit(
         vf_sel         = 1'b0;
         dt_write_en    = 1'b0;
         st_write_en    = 1'b0;
+        mem_write_en   = 1'b0;
+        mem_wsel       = 1'b0;
+        cnt_clr        = 1'b0;
+        cnt_inc        = 1'b0;
+        reg_idx_cnt    = 1'b0;
 
         case (state)
             IDLE: ;                          // no control signals asserted, default values are already set
             FETCH1: ;                        // no control signals asserted, default values are already set
             FETCH2: begin
-                mem_addr_sel = 1'b1;
+                mem_addr_sel = MA_PC1;
                 ir_hi_ld =     1'b1;
             end
             FETCH3: begin
@@ -145,8 +162,25 @@ module control_unit(
                             end
                             8'h15: dt_write_en = 1'b1;
                             8'h18: st_write_en = 1'b1;
+                            8'h33, 8'h55, 8'h65: cnt_clr = 1'b1;
                             default: ;
                         endcase
+                    end
+                    default: ;
+                endcase
+            end
+            MEM: begin
+                mem_addr_sel = MA_I_CNT;
+                case (nn)
+                    8'h33: begin
+                        mem_write_en = 1'b1;
+                        mem_wsel     = 1'b1;
+                        if (!mem_last) cnt_inc = 1'b1;
+                    end
+                    8'h55: begin
+                        mem_write_en = 1'b1;
+                        reg_idx_cnt  = 1'b1;
+                        if (!mem_last) cnt_inc = 1'b1;
                     end
                     default: ;
                 endcase
@@ -155,6 +189,13 @@ module control_unit(
                 if (!se_busy && op == 4'hD) begin
                     vf_write_en = 1'b1;
                 end
+            end
+            MEM_LOAD: begin
+                mem_addr_sel = MA_I_CNT;
+                reg_write_en = 1'b1;
+                reg_wsel     = REG_SRC_MEM;
+                reg_idx_cnt  = 1'b1;
+                if (!mem_last) cnt_inc = 1'b1;
             end
         endcase
     end
@@ -183,8 +224,19 @@ module control_unit(
                 EXECUTE: begin
                     if (se_start_draw || se_start_clear) begin
                         state <= DRAW_WAIT;
+                    end else if (cnt_clr) begin
+                        state <= MEM;
                     end else begin
                         state <= IDLE;
+                    end
+                end
+                MEM: begin
+                    if (nn == 8'h65) begin
+                        state <= MEM_LOAD;
+                    end else if (mem_last) begin
+                        state <= IDLE;
+                    end else begin
+                        state <= MEM;
                     end
                 end
                 DRAW_WAIT: begin
@@ -192,6 +244,13 @@ module control_unit(
                         state <= DRAW_WAIT;
                     end else begin
                         state <= IDLE;
+                    end
+                end
+                MEM_LOAD: begin
+                    if (mem_last) begin
+                        state <= IDLE;
+                    end else begin
+                        state <= MEM;
                     end
                 end
                 default: begin
