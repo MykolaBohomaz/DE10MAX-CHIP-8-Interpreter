@@ -11,6 +11,8 @@ module cpu_tb;
 
     localparam EXECUTE = 4'b0100;   // same code as in control_unit.v
     localparam IDLE    = 4'b0000;
+    localparam KEY_WAIT    = 4'b1000;
+    localparam KEY_RELEASE = 4'b1001;
 
     // signals
     reg         clk;
@@ -286,6 +288,18 @@ module cpu_tb;
                 wait_clocks = wait_clocks + 1;
             end
             step;
+        end
+    endtask
+
+    task wait_clocks_check_state;    // run n clocks and check the state stays the same the whole time
+        input integer n;
+        input [3:0]   exp_state;
+        integer t;
+        begin
+            for (t = 0; t < n; t = t + 1) begin
+                step;
+                check_value("state", {12'h000, state}, {12'h000, exp_state});
+            end
         end
     endtask
 
@@ -713,6 +727,77 @@ module cpu_tb;
         run_instruction(16'h1224, 0);
         check_value("PC final", {4'h0, pc}, 16'h0224);
         check_value("mem 208", {8'h00, mem.mem[12'h208]}, 16'h00F2);   // the program itself was not overwritten
+
+        // test 9: FX0A - wait for a key
+        $display("Test 9: key wait program");
+        load_word(12'h200, 16'hF30A);   // V3 = next key pressed
+        load_word(12'h202, 16'hF40A);   // V4 = next key pressed
+        load_word(12'h204, 16'h6501);   // V5 = 01 (only runs after both key waits)
+        load_word(12'h206, 16'h1206);   // jump to self (stop here)
+
+        rst_n = 0;                      // reset: PC back to 200, registers back to 0
+        step; step;
+        rst_n = 1;
+        step;
+        keys = 16'h0000;
+
+        // F30A: no key yet, so the cpu must sit in KEY_WAIT
+        cpu_en = 1;
+        step;
+        cpu_en = 0;
+        wait_clocks = 0;
+        while (state !== KEY_WAIT && wait_clocks < 20) begin
+            step;
+            wait_clocks = wait_clocks + 1;
+        end
+        check_value("IR", ir, 16'hF30A);
+        wait_clocks_check_state(20, KEY_WAIT);                         // nothing pressed: still waiting
+        cpu_en = 1;                                                     // more cpu_en pulses must not start a new fetch
+        step;
+        cpu_en = 0;
+        wait_clocks_check_state(5, KEY_WAIT);
+        check_value("V3 waiting", {8'h00, dut.rf.v[3]}, 16'h0000);
+        check_value("PC waiting", {4'h0, pc}, 16'h0202);
+
+        keys = 16'h0020;                // key 5 pressed
+        step;                           // VX written on this clock
+        step;
+        $display("  F30A: key 5 pressed -> V3=%h  state=%b", dut.rf.v[3], state);
+        check_value("V3", {8'h00, dut.rf.v[3]}, 16'h0005);
+        check_value("state", {12'h000, state}, {12'h000, KEY_RELEASE});
+        wait_clocks_check_state(20, KEY_RELEASE);                      // still held: wait for the release
+
+        keys = 16'h0000;                // released
+        step;
+        step;
+        check_value("state", {12'h000, state}, {12'h000, IDLE});
+        check_value("V3", {8'h00, dut.rf.v[3]}, 16'h0005);              // not changed by the release
+
+        // F40A: two keys already held when it starts - the lowest one wins
+        keys = 16'h4100;                // keys 8 and E
+        cpu_en = 1;
+        step;
+        cpu_en = 0;
+        wait_clocks = 0;
+        while (state !== KEY_RELEASE && wait_clocks < 20) begin
+            step;
+            wait_clocks = wait_clocks + 1;
+        end
+        $display("  F40A: keys 8 and E held -> V4=%h  state=%b", dut.rf.v[4], state);
+        check_value("IR", ir, 16'hF40A);
+        check_value("V4", {8'h00, dut.rf.v[4]}, 16'h0008);
+        keys = 16'h4000;                // let go of key 8, still holding E
+        wait_clocks_check_state(10, KEY_RELEASE);                      // every key must be released
+        check_value("V4", {8'h00, dut.rf.v[4]}, 16'h0008);              // not changed to E
+        keys = 16'h0000;
+        step;
+        step;
+        check_value("state", {12'h000, state}, {12'h000, IDLE});
+
+        run_instruction(16'h6501, 0);
+        run_instruction(16'h1206, 0);
+        check_value("V5", {8'h00, dut.rf.v[5]}, 16'h0001);
+        check_value("PC final", {4'h0, pc}, 16'h0206);
 
         $display("");
         if (errors == 0)

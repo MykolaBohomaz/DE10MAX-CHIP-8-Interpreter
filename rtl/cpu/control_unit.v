@@ -6,6 +6,7 @@ module control_unit(
     input wire vx_eq_nn,
     input wire vx_eq_vy,
     input wire key_pressed,
+    input wire any_key,
     input wire [3:0]  mem_cnt,
     input wire [15:0] ir,
 
@@ -43,7 +44,8 @@ module control_unit(
     localparam DRAW_WAIT =   4'b0110;
     localparam VBLANK_WAIT = 4'b0111;
     localparam KEY_WAIT    = 4'b1000;
-    localparam MEM_LOAD    = 4'b1001;
+    localparam KEY_RELEASE = 4'b1001;
+    localparam MEM_LOAD    = 4'b1010;
 
     wire [3:0] op = ir[15:12];
     wire [7:0] nn = ir[7:0];
@@ -190,6 +192,13 @@ module control_unit(
                     vf_write_en = 1'b1;
                 end
             end
+            KEY_WAIT: begin
+                if (any_key) begin
+                    reg_write_en = 1'b1;
+                    reg_wsel     = REG_SRC_KEY;
+                end
+            end
+            KEY_RELEASE: ;
             MEM_LOAD: begin
                 mem_addr_sel = MA_I_CNT;
                 reg_write_en = 1'b1;
@@ -226,6 +235,8 @@ module control_unit(
                         state <= DRAW_WAIT;
                     end else if (cnt_clr) begin
                         state <= MEM;
+                    end else if (op == 4'hF && nn == 8'h0A) begin
+                        state <= KEY_WAIT;
                     end else begin
                         state <= IDLE;
                     end
@@ -242,6 +253,20 @@ module control_unit(
                 DRAW_WAIT: begin
                     if (se_busy) begin
                         state <= DRAW_WAIT;
+                    end else begin
+                        state <= IDLE;
+                    end
+                end
+                KEY_WAIT: begin
+                    if (any_key) begin
+                        state <= KEY_RELEASE;
+                    end else begin
+                        state <= KEY_WAIT;
+                    end
+                end
+                KEY_RELEASE: begin
+                    if (any_key) begin
+                        state <= KEY_RELEASE;
                     end else begin
                         state <= IDLE;
                     end

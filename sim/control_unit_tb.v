@@ -13,7 +13,9 @@ module control_unit_tb;
     localparam EXECUTE   = 4'b0100;
     localparam DRAW_WAIT = 4'b0110;
     localparam MEM       = 4'b0101;
-    localparam MEM_LOAD  = 4'b1001;
+    localparam MEM_LOAD  = 4'b1010;
+    localparam KEY_WAIT    = 4'b1000;
+    localparam KEY_RELEASE = 4'b1001;
 
     reg clk;
     reg rst_n;
@@ -23,6 +25,7 @@ module control_unit_tb;
     reg vx_eq_nn;                               // driven by the tb, pretends to be the comparators in cpu.v
     reg vx_eq_vy;
     reg key_pressed;                            // driven by the tb, pretends to be keys[vx[3:0]] in cpu.v
+    reg any_key;                                // driven by the tb, pretends to be |keys in cpu.v
     reg [3:0] mem_cnt;                          // the tb's copy of the counter in cpu.v (see below)
 
     wire [3:0] state;
@@ -67,6 +70,7 @@ module control_unit_tb;
         .vx_eq_nn(vx_eq_nn),
         .vx_eq_vy(vx_eq_vy),
         .key_pressed(key_pressed),
+        .any_key(any_key),
         .stack_push(stack_push),
         .stack_pop(stack_pop),
         .vf_sel(vf_sel),
@@ -133,6 +137,8 @@ module control_unit_tb;
                 DRAW_WAIT: name = "DRAW_W";
                 MEM:     name = "MEM";
                 MEM_LOAD: name = "MEM_LD";
+                KEY_WAIT: name = "KEY_W";
+                KEY_RELEASE: name = "KEY_R";
                 default: name = "???";
             endcase
         end
@@ -289,6 +295,36 @@ module control_unit_tb;
         end
     endtask
 
+    // run FX0A: wait in KEY_WAIT for wait_clocks clocks with no key, then a key is
+    // pressed (VX is written that same clock), then it is held for hold_clocks more
+    // clocks in KEY_RELEASE, then released -> IDLE
+    task run_key_wait_instruction;
+        input integer wait_clocks;
+        input integer hold_clocks;
+        integer c;
+        begin
+            cpu_en = 1;
+            step;  cpu_en = 0;
+            check(FETCH1,  0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+            step;  check(FETCH2,  1, 1, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+            step;  check(FETCH3,  0, 0, 1, PC_PLUS2, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+            step;  check(EXECUTE, 0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);   // FX0A does nothing in EXECUTE
+            for (c = 0; c < wait_clocks; c = c + 1) begin
+                step;  check(KEY_WAIT, 0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);   // no key: just wait
+            end
+            if (wait_clocks == 0) step;                 // key already held: the first KEY_WAIT clock takes it
+            any_key = 1;                                // a key is pressed
+            #1;    check(KEY_WAIT, 0, 0, 0, PC_HOLD, 1, REG_SRC_KEY, I_HOLD, 0, 0, 0, 0, 0);  // write VX = key number
+            step;  check(KEY_RELEASE, 0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);  // the press moves it on
+            for (c = 0; c < hold_clocks; c = c + 1) begin
+                step;  check(KEY_RELEASE, 0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);  // still held: wait, no more writes
+            end
+            any_key = 0;                                // released
+            #1;    check(KEY_RELEASE, 0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+            step;  check(IDLE,    0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+        end
+    endtask
+
     // run a draw (DXYN) or clear (00E0): EXECUTE sends the start pulse, then the
     // tb holds se_busy high for busy_clocks clocks, like the sprite engine does.
     // when busy drops, a draw writes VF (collision) and a clear does not.
@@ -322,6 +358,7 @@ module control_unit_tb;
         vx_eq_nn = 0;
         vx_eq_vy = 0;
         key_pressed = 0;
+        any_key = 0;
 
         // test 1: reset puts the FSM in IDLE with all outputs off
         $display("Test 1: reset");
@@ -548,6 +585,22 @@ module control_unit_tb;
         ir = 16'h6365;  run_one_instruction(PC_HOLD, 1, REG_SRC_NN, I_HOLD, 0, 0);   // 6XNN: 65 is just a number
         ir = 16'hD015;  run_draw_instruction(0, 2);                                  // a draw still goes to DRAW_WAIT, not MEM
         ir = 16'h00E0;  run_draw_instruction(1, 2);                                  // and so does a clear
+
+        // test 21: FX0A - wait for a key press, write VX, then wait for the release
+        $display("Test 21: FX0A key wait");
+        ir = 16'hF30A;  run_key_wait_instruction(3, 2);     // wait 3 clocks, hold 2
+        ir = 16'hF00A;  run_key_wait_instruction(10, 5);    // a long wait and a long hold
+        ir = 16'hFF0A;  run_key_wait_instruction(1, 0);     // released after one clock
+        ir = 16'hF50A;  run_key_wait_instruction(0, 1);     // key already held when FX0A starts
+        ir = 16'hF30B;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);   // only exactly NN = 0A waits
+        ir = 16'hF31A;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);
+        ir = 16'hE30A;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);   // 0A but not an F opcode
+        ir = 16'h600A;  run_one_instruction(PC_HOLD, 1, REG_SRC_NN, I_HOLD, 0, 0);   // 6XNN: 0A is just a number, no wait
+        ir = 16'hA20A;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_NNN,  0, 0);   // ANNN: no wait
+        any_key = 1;                                    // a key held during other instructions changes nothing
+        ir = 16'h6123;  run_one_instruction(PC_HOLD, 1, REG_SRC_NN, I_HOLD, 0, 0);
+        ir = 16'hF315;  run_timer_instruction(1, 0);
+        any_key = 0;
 
         $display("");
         if (errors == 0)

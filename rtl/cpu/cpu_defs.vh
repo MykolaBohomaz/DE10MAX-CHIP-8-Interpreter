@@ -12,6 +12,7 @@ localparam REG_SRC_RAND = 3'd2;
 localparam REG_SRC_ALU  = 3'd3;
 localparam REG_SRC_DT   = 3'd4;
 localparam REG_SRC_MEM  = 3'd5;
+localparam REG_SRC_KEY  = 3'd6;
 
 // I mux select (i_sel)
 localparam I_HOLD      = 2'd0;

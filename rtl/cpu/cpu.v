@@ -26,6 +26,8 @@ module cpu(
 
     `include "cpu_defs.vh"
 
+    integer k;                                    // for the for loop
+
     wire ir_hi_ld;
     wire ir_lo_ld;
     wire reg_write_en;
@@ -43,6 +45,7 @@ module cpu(
     wire cnt_inc;
     wire reg_idx_cnt;
     wire mem_wsel;
+    wire any_key;
     wire [1:0]  mem_addr_sel;
     wire [3:0]  reg_raddr_a;
     wire [3:0]  reg_waddr;
@@ -60,6 +63,7 @@ module cpu(
     wire [3:0]  y  = ir[7:4];
     wire [7:0]  nn = ir[7:0];
     wire [11:0] stack_top;
+    reg  [3:0]  key_num;
     reg  [7:0]  bcd_digit;
     reg  [7:0]  reg_wdata;
     reg  [11:0] pc_next;
@@ -96,7 +100,8 @@ module cpu(
         .cnt_clr(cnt_clr),
         .cnt_inc(cnt_inc),
         .mem_wsel(mem_wsel),
-        .mem_cnt(mem_cnt)
+        .mem_cnt(mem_cnt),
+        .any_key(any_key)
     );
 
     register_file rf (
@@ -150,6 +155,7 @@ module cpu(
     assign vx_eq_nn = (vx == nn);
     assign vx_eq_vy = (vx == vy);
     assign key_pressed = keys[vx[3:0]];
+    assign any_key = |keys;                 // apparently we need "reduction or" its a weird thing used in logic design
 
     assign vf_wdata = (vf_sel) ? {7'b0 , alu_flag} : {7'b0 , se_collision};
     assign reg_raddr_a = (reg_idx_cnt) ? mem_cnt : x;
@@ -176,6 +182,7 @@ module cpu(
             REG_SRC_ALU:  reg_wdata = alu_result;
             REG_SRC_DT:   reg_wdata = dt;
             REG_SRC_MEM:  reg_wdata = mem_rdata;
+            REG_SRC_KEY:  reg_wdata = {4'b0, key_num};
             default:      reg_wdata = nn;
         endcase
     end
@@ -206,6 +213,15 @@ module cpu(
             4'd2:    bcd_digit = vx % 10;                            // the ones
             default: bcd_digit = 8'd0;                               // defualt case
         endcase
+    end
+
+    always @(*) begin
+        key_num = 4'd0;
+        for (k = 15; k >= 0; k = k - 1) begin
+            if (keys[k]) begin
+                key_num = k[3:0];
+            end
+        end
     end
 
     always @(posedge clk) begin
