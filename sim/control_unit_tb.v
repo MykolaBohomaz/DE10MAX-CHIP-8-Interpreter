@@ -34,6 +34,7 @@ module control_unit_tb;
     wire vf_write_en;
     wire stack_push;
     wire stack_pop;
+    wire vf_sel;
 
     control_unit dut (
         .clk(clk),
@@ -55,8 +56,11 @@ module control_unit_tb;
         .vx_eq_nn(vx_eq_nn),
         .vx_eq_vy(vx_eq_vy),
         .stack_push(stack_push),
-        .stack_pop(stack_pop)
+        .stack_pop(stack_pop),
+        .vf_sel(vf_sel)
     );
+
+    reg exp_vf_sel = 0;                         // expected vf_sel, only 1 in EXECUTE of an ALU op that writes VF
 
     integer errors = 0;
     integer checks = 0;
@@ -125,12 +129,13 @@ module control_unit_tb;
                 se_start_clear !== exp_sc  ||
                 vf_write_en    !== exp_vfwe ||
                 stack_push     !== exp_push ||
-                stack_pop      !== exp_pop) begin
+                stack_pop      !== exp_pop  ||
+                vf_sel         !== exp_vf_sel) begin
                 errors = errors + 1;
-                $display("  FAIL @ %0t: expected %-7s sel=%b hi=%b lo=%b pc_sel=%0d rwe=%b rwsel=%0d isel=%0d sd=%b sc=%b vfwe=%b push=%b pop=%b",
-                         $time, name(exp_state), exp_sel, exp_hi, exp_lo, exp_pc, exp_rwe, exp_rwsel, exp_isel, exp_sd, exp_sc, exp_vfwe, exp_push, exp_pop);
-                $display("                       got %-7s sel=%b hi=%b lo=%b pc_sel=%0d rwe=%b rwsel=%0d isel=%0d sd=%b sc=%b vfwe=%b push=%b pop=%b",
-                         name(state), mem_addr_sel, ir_hi_ld, ir_lo_ld, pc_sel, reg_write_en, reg_wsel, i_sel, se_start_draw, se_start_clear, vf_write_en, stack_push, stack_pop);
+                $display("  FAIL @ %0t: expected %-7s sel=%b hi=%b lo=%b pc_sel=%0d rwe=%b rwsel=%0d isel=%0d sd=%b sc=%b vfwe=%b push=%b pop=%b vfsel=%b",
+                         $time, name(exp_state), exp_sel, exp_hi, exp_lo, exp_pc, exp_rwe, exp_rwsel, exp_isel, exp_sd, exp_sc, exp_vfwe, exp_push, exp_pop, exp_vf_sel);
+                $display("                       got %-7s sel=%b hi=%b lo=%b pc_sel=%0d rwe=%b rwsel=%0d isel=%0d sd=%b sc=%b vfwe=%b push=%b pop=%b vfsel=%b",
+                         name(state), mem_addr_sel, ir_hi_ld, ir_lo_ld, pc_sel, reg_write_en, reg_wsel, i_sel, se_start_draw, se_start_clear, vf_write_en, stack_push, stack_pop, vf_sel);
             end
         end
     endtask
@@ -152,6 +157,23 @@ module control_unit_tb;
             step;  check(FETCH2,  1, 1, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
             step;  check(FETCH3,  0, 0, 1, PC_PLUS2, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
             step;  check(EXECUTE, 0, 0, 0, exp_exec_pc, exp_exec_rwe, exp_exec_rwsel, exp_exec_isel, 0, 0, 0, exp_exec_push, exp_exec_pop);
+            step;  check(IDLE,    0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+        end
+    endtask
+
+    // run an 8XYN instruction: EXECUTE writes VX from the ALU.
+    // exp_vf = 1 for the ops that also write the ALU flag into VF (4, 5, 6, 7, E)
+    task run_alu_instruction;
+        input exp_vf;
+        begin
+            cpu_en = 1;
+            step;  cpu_en = 0;
+            check(FETCH1,  0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+            step;  check(FETCH2,  1, 1, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+            step;  check(FETCH3,  0, 0, 1, PC_PLUS2, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
+            step;  exp_vf_sel = exp_vf;                 // vf_sel only goes high in EXECUTE
+                   check(EXECUTE, 0, 0, 0, PC_HOLD, 1, REG_SRC_ALU, I_HOLD, 0, 0, exp_vf, 0, 0);
+                   exp_vf_sel = 0;
             step;  check(IDLE,    0, 0, 0, PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0, 0, 0, 0);
         end
     endtask
@@ -259,7 +281,7 @@ module control_unit_tb;
         ir = 16'h7A05;  run_one_instruction(PC_HOLD, 1, REG_SRC_ADD, I_HOLD, 0, 0);   // VA = VA + 05
         ir = 16'h7FFF;  run_one_instruction(PC_HOLD, 1, REG_SRC_ADD, I_HOLD, 0, 0);   // VF = VF + FF
         ir = 16'h1600;  run_one_instruction(PC_NNN,  0, REG_SRC_NN, I_HOLD, 0, 0);    // jump: 6 is not the first digit
-        ir = 16'h8124;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);    // 8XY4: not implemented yet
+        ir = 16'h8124;  run_alu_instruction(1);                                       // 8XY4: ALU write, not REG_SRC_NN
         ir = 16'hA123;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_NNN, 0, 0);     // ANNN: sets I, no register write
 
         // test 12: ANNN loads I with NNN, other opcodes leave I alone
@@ -338,6 +360,29 @@ module control_unit_tb;
         vx_eq_nn = 1; vx_eq_vy = 1;                     // flags set: BNNN must still always jump
         ir = 16'hB300;  run_one_instruction(PC_NNNV,  0, REG_SRC_NN,   I_HOLD,      0, 0);
         vx_eq_nn = 0; vx_eq_vy = 0;
+
+        // test 17: 8XYN - every op writes VX from the ALU, only 4/5/6/7/E also write the
+        //          ALU flag into VF (vf_sel = 1). invalid N values (8-D, F) do nothing
+        $display("Test 17: 8XYN ALU instructions");
+        ir = 16'h8120;  run_alu_instruction(0);         // VX = VY
+        ir = 16'h8121;  run_alu_instruction(0);         // OR
+        ir = 16'h8122;  run_alu_instruction(0);         // AND
+        ir = 16'h8123;  run_alu_instruction(0);         // XOR
+        ir = 16'h8124;  run_alu_instruction(1);         // add, VF = carry
+        ir = 16'h8125;  run_alu_instruction(1);         // VX - VY, VF = no borrow
+        ir = 16'h8126;  run_alu_instruction(1);         // shift right, VF = old bit 0
+        ir = 16'h8127;  run_alu_instruction(1);         // VY - VX, VF = no borrow
+        ir = 16'h812E;  run_alu_instruction(1);         // shift left, VF = old bit 7
+        ir = 16'h8F14;  run_alu_instruction(1);         // X = F: both writes go to VF (the flag wins in the register file)
+        ir = 16'h8128;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);   // invalid N: no write
+        ir = 16'h8129;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);
+        ir = 16'h812A;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);
+        ir = 16'h812B;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);
+        ir = 16'h812C;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);
+        ir = 16'h812D;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);
+        ir = 16'h812F;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);
+        ir = 16'hD124;  run_draw_instruction(0, 2);     // ends in 4 but is a draw: VF from collision (vf_sel = 0)
+        ir = 16'h1124;  run_one_instruction(PC_NNN,  0, REG_SRC_NN, I_HOLD, 0, 0);   // 8 is not the first digit
 
         $display("");
         if (errors == 0)

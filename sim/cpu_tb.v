@@ -49,6 +49,12 @@ module cpu_tb;
     reg [11:0] exp2_pc_after [0:N_INSTR2-1];      // PC once each one has finished
     reg [11:0] exp2_i  [0:N_INSTR2-1];            // I once each one has finished
 
+    // expected values for the ALU program (test 5)
+    parameter N_INSTR3   = 27;                     // 25 instructions + 2 repeats of the final jump
+    reg [15:0] exp3_ir [0:N_INSTR3-1];            // the instructions in the order they should run
+    reg [11:0] exp3_pc_after [0:N_INSTR3-1];      // PC once each one has finished
+    reg [7:0]  exp3_vf [0:N_INSTR3-1];            // VF once each one has finished
+
     // dut and mem
     cpu dut (
         .clk(clk),
@@ -175,6 +181,35 @@ module cpu_tb;
         exp2_ir[7] = 16'hC4F0;  exp2_pc_after[7] = 12'h216;  exp2_i[7] = 12'h069;   // V4 = A5 & F0 = A0
         exp2_ir[8] = 16'h1216;  exp2_pc_after[8] = 12'h216;  exp2_i[8] = 12'h069;   // jump to self
         exp2_ir[9] = 16'h1216;  exp2_pc_after[9] = 12'h216;  exp2_i[9] = 12'h069;
+
+        // ALU program (test 5) - every instruction is one step, no jumps until the end
+        exp3_ir[0] = 16'h60C8;  exp3_pc_after[0] = 12'h202;  exp3_vf[0] = 8'h00;
+        exp3_ir[1] = 16'h6164;  exp3_pc_after[1] = 12'h204;  exp3_vf[1] = 8'h00;
+        exp3_ir[2] = 16'h8014;  exp3_pc_after[2] = 12'h206;  exp3_vf[2] = 8'h01;
+        exp3_ir[3] = 16'h6205;  exp3_pc_after[3] = 12'h208;  exp3_vf[3] = 8'h01;
+        exp3_ir[4] = 16'h6303;  exp3_pc_after[4] = 12'h20A;  exp3_vf[4] = 8'h01;
+        exp3_ir[5] = 16'h8235;  exp3_pc_after[5] = 12'h20C;  exp3_vf[5] = 8'h01;
+        exp3_ir[6] = 16'h6403;  exp3_pc_after[6] = 12'h20E;  exp3_vf[6] = 8'h01;
+        exp3_ir[7] = 16'h6505;  exp3_pc_after[7] = 12'h210;  exp3_vf[7] = 8'h01;
+        exp3_ir[8] = 16'h8455;  exp3_pc_after[8] = 12'h212;  exp3_vf[8] = 8'h00;
+        exp3_ir[9] = 16'h6681;  exp3_pc_after[9] = 12'h214;  exp3_vf[9] = 8'h00;
+        exp3_ir[10] = 16'h8606;  exp3_pc_after[10] = 12'h216;  exp3_vf[10] = 8'h01;
+        exp3_ir[11] = 16'h6781;  exp3_pc_after[11] = 12'h218;  exp3_vf[11] = 8'h01;
+        exp3_ir[12] = 16'h870E;  exp3_pc_after[12] = 12'h21A;  exp3_vf[12] = 8'h01;
+        exp3_ir[13] = 16'h6A0F;  exp3_pc_after[13] = 12'h21C;  exp3_vf[13] = 8'h01;
+        exp3_ir[14] = 16'h6BF0;  exp3_pc_after[14] = 12'h21E;  exp3_vf[14] = 8'h01;
+        exp3_ir[15] = 16'h8AB1;  exp3_pc_after[15] = 12'h220;  exp3_vf[15] = 8'h01;
+        exp3_ir[16] = 16'h8CA0;  exp3_pc_after[16] = 12'h222;  exp3_vf[16] = 8'h01;
+        exp3_ir[17] = 16'h8CB2;  exp3_pc_after[17] = 12'h224;  exp3_vf[17] = 8'h01;
+        exp3_ir[18] = 16'h8CA3;  exp3_pc_after[18] = 12'h226;  exp3_vf[18] = 8'h01;
+        exp3_ir[19] = 16'h6810;  exp3_pc_after[19] = 12'h228;  exp3_vf[19] = 8'h01;
+        exp3_ir[20] = 16'h6903;  exp3_pc_after[20] = 12'h22A;  exp3_vf[20] = 8'h01;
+        exp3_ir[21] = 16'h8897;  exp3_pc_after[21] = 12'h22C;  exp3_vf[21] = 8'h00;
+        exp3_ir[22] = 16'h6DFF;  exp3_pc_after[22] = 12'h22E;  exp3_vf[22] = 8'h00;
+        exp3_ir[23] = 16'h6F01;  exp3_pc_after[23] = 12'h230;  exp3_vf[23] = 8'h01;
+        exp3_ir[24] = 16'h8FD4;  exp3_pc_after[24] = 12'h232;  exp3_vf[24] = 8'h01;
+        exp3_ir[25] = 16'h1232;  exp3_pc_after[25] = 12'h232;  exp3_vf[25] = 8'h01;
+        exp3_ir[26] = 16'h1232;  exp3_pc_after[26] = 12'h232;  exp3_vf[26] = 8'h01;
     end
 
     // helper functions
@@ -317,6 +352,88 @@ module cpu_tb;
         check_value("V3", {8'h00, dut.rf.v[3]}, 16'h0005);    // rnd & 0F
         check_value("V4", {8'h00, dut.rf.v[4]}, 16'h00A0);    // rnd & F0
         check_value("SP", {12'h000, dut.stack_sp}, 16'h0000); // nothing was pushed
+
+        // test 5: ALU program - 8XY0 to 8XYE
+        $display("Test 5: 8XYN ALU program");
+        load_word(12'h200, 16'h60C8);   // V0 = C8
+        load_word(12'h202, 16'h6164);   // V1 = 64
+        load_word(12'h204, 16'h8014);   // V0 = C8 + 64 = 2C, carry: VF = 1
+        load_word(12'h206, 16'h6205);   // V2 = 05
+        load_word(12'h208, 16'h6303);   // V3 = 03
+        load_word(12'h20A, 16'h8235);   // V2 = 05 - 03 = 02, no borrow: VF = 1
+        load_word(12'h20C, 16'h6403);   // V4 = 03
+        load_word(12'h20E, 16'h6505);   // V5 = 05
+        load_word(12'h210, 16'h8455);   // V4 = 03 - 05 = FE, borrow: VF = 0
+        load_word(12'h212, 16'h6681);   // V6 = 81
+        load_word(12'h214, 16'h8606);   // V6 = 81 >> 1 = 40, VF = old bit 0 = 1
+        load_word(12'h216, 16'h6781);   // V7 = 81
+        load_word(12'h218, 16'h870E);   // V7 = 81 << 1 = 02, VF = old bit 7 = 1
+        load_word(12'h21A, 16'h6A0F);   // VA = 0F
+        load_word(12'h21C, 16'h6BF0);   // VB = F0
+        load_word(12'h21E, 16'h8AB1);   // VA = 0F | F0 = FF, VF untouched
+        load_word(12'h220, 16'h8CA0);   // VC = VA = FF
+        load_word(12'h222, 16'h8CB2);   // VC = FF & F0 = F0
+        load_word(12'h224, 16'h8CA3);   // VC = F0 ^ FF = 0F
+        load_word(12'h226, 16'h6810);   // V8 = 10
+        load_word(12'h228, 16'h6903);   // V9 = 03
+        load_word(12'h22A, 16'h8897);   // V8 = 03 - 10 = F3, borrow: VF = 0
+        load_word(12'h22C, 16'h6DFF);   // VD = FF
+        load_word(12'h22E, 16'h6F01);   // VF = 01
+        load_word(12'h230, 16'h8FD4);   // VF = 01 + FF: sum 00, carry 1 - the flag wins: VF = 01
+        load_word(12'h232, 16'h1232);   // jump to self (stop here)
+
+        rst_n = 0;                      // reset: PC back to 200, registers back to 0
+        step; step;
+        rst_n = 1;
+        step;
+
+        for (k = 0; k < N_INSTR3; k = k + 1) begin
+            // one clock cpu_en pulse
+            cpu_en = 1;
+            step;
+            cpu_en = 0;
+
+            // wait until the FSM reaches EXECUTE (with a timeout)
+            wait_clocks = 0;
+            while (state !== EXECUTE && wait_clocks < 20) begin
+                step;
+                wait_clocks = wait_clocks + 1;
+            end
+
+            if (state !== EXECUTE) begin
+                errors = errors + 1;
+                $display("  FAIL @ %0t: instruction %0d never reached EXECUTE (state = %b)",
+                         $time, k + 1, state);
+            end else begin
+                check_value("IR", ir, exp3_ir[k]);
+            end
+
+            step;                                                           // instruction finished (IDLE)
+            $display("  #%0d  IR=%h  PC now %h  VF=%h", k + 1, ir, pc, dut.rf.v[15]);
+            check_value("PC after", {4'h0, pc}, {4'h0, exp3_pc_after[k]});
+            check_value("VF", {8'h00, dut.rf.v[15]}, {8'h00, exp3_vf[k]});
+            step;
+        end
+
+        // final register values - one per ALU result
+        $display("  V0=%h V2=%h V4=%h V6=%h V7=%h V8=%h VA=%h VC=%h VF=%h",
+                 dut.rf.v[0], dut.rf.v[2], dut.rf.v[4], dut.rf.v[6], dut.rf.v[7], dut.rf.v[8], dut.rf.v[10], dut.rf.v[12], dut.rf.v[15]);
+        check_value("V0", {8'h00, dut.rf.v[0]},  16'h002C);    // add
+        check_value("V1", {8'h00, dut.rf.v[1]},  16'h0064);    // VY is not changed
+        check_value("V2", {8'h00, dut.rf.v[2]},  16'h0002);    // VX - VY
+        check_value("V3", {8'h00, dut.rf.v[3]},  16'h0003);
+        check_value("V4", {8'h00, dut.rf.v[4]},  16'h00FE);    // VX - VY wraps around
+        check_value("V5", {8'h00, dut.rf.v[5]},  16'h0005);
+        check_value("V6", {8'h00, dut.rf.v[6]},  16'h0040);    // shift right
+        check_value("V7", {8'h00, dut.rf.v[7]},  16'h0002);    // shift left
+        check_value("V8", {8'h00, dut.rf.v[8]},  16'h00F3);    // VY - VX
+        check_value("V9", {8'h00, dut.rf.v[9]},  16'h0003);
+        check_value("VA", {8'h00, dut.rf.v[10]}, 16'h00FF);    // OR
+        check_value("VB", {8'h00, dut.rf.v[11]}, 16'h00F0);
+        check_value("VC", {8'h00, dut.rf.v[12]}, 16'h000F);    // copy, AND, then XOR
+        check_value("VD", {8'h00, dut.rf.v[13]}, 16'h00FF);
+        check_value("VE", {8'h00, dut.rf.v[14]}, 16'h0000);    // never written
+        check_value("VF", {8'h00, dut.rf.v[15]}, 16'h0001);    // the flag won, not the sum (00)
 
         $display("");
         if (errors == 0)

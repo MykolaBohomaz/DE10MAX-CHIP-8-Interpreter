@@ -30,6 +30,10 @@ module cpu(
     wire vx_eq_vy;
     wire stack_push;
     wire stack_pop;
+    wire alu_flag;
+    wire vf_sel;
+    wire [7:0] vf_wdata;
+    wire [7:0] alu_result;
     wire [3:0] stack_sp;
     wire [1:0]  i_sel;
     wire [2:0]  reg_wsel;
@@ -65,7 +69,8 @@ module cpu(
         .vx_eq_nn(vx_eq_nn),
         .vx_eq_vy(vx_eq_vy),
         .stack_push(stack_push),
-        .stack_pop(stack_pop)
+        .stack_pop(stack_pop),
+        .vf_sel(vf_sel)
     );
 
     register_file rf (
@@ -77,7 +82,7 @@ module cpu(
         .write_en(reg_write_en),
         .wdata(reg_wdata),
         .vf_write_en(vf_write_en),
-        .vf_wdata({7'b0 , se_collision}),
+        .vf_wdata(vf_wdata),
         .rdata_a(vx),
         .rdata_b(vy),
         .v0(v0)
@@ -93,6 +98,14 @@ module cpu(
         .sp(stack_sp)
     );
 
+    alu alu_u (
+        .op(ir[3:0]),
+        .vx(vx),
+        .vy(vy),
+        .flag(alu_flag),
+        .result(alu_result)
+    );
+
     assign se_x = vx;          // sprite x position = value of VX
     assign se_y = vy;          // sprite y position = value of VY
     assign se_n = ir[3:0];     // sprite height = the N in DXYN
@@ -101,6 +114,7 @@ module cpu(
     assign vx_eq_vy = (vx == vy);
 
     assign mem_addr = (mem_addr_sel) ? pc + 12'd1 : pc;
+    assign vf_wdata = (vf_sel) ? {7'b0 , alu_flag} : {7'b0 , se_collision};
 
     always @(*) begin
         case (pc_sel)
@@ -118,6 +132,7 @@ module cpu(
             REG_SRC_NN:   reg_wdata = nn;
             REG_SRC_ADD:  reg_wdata = vx + nn;
             REG_SRC_RAND: reg_wdata = rnd & nn;
+            REG_SRC_ALU:  reg_wdata = alu_result;
             default:      reg_wdata = nn;
         endcase
     end

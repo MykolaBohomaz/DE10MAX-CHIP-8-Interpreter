@@ -7,6 +7,7 @@ module control_unit(
     input wire vx_eq_vy,
     input wire [15:0] ir,
 
+    output reg vf_sel,
     output reg [3:0] state,
     output reg mem_addr_sel,
     output reg ir_hi_ld,
@@ -33,6 +34,7 @@ module control_unit(
 
     wire [3:0] op = ir[15:12];
     wire [7:0] nn = ir[7:0];
+    wire [3:0] n  = ir[3:0];
 
     always @(*) begin
         mem_addr_sel   = 1'b0;
@@ -47,6 +49,7 @@ module control_unit(
         vf_write_en    = 1'b0;
         stack_push     = 1'b0;
         stack_pop      = 1'b0;
+        vf_sel         = 1'b0;
 
         case (state)
             IDLE: ;                          // no control signals asserted, default values are already set
@@ -100,6 +103,21 @@ module control_unit(
                     end
                     4'h9: begin
                         if (!vx_eq_vy) pc_sel = PC_PLUS2;
+                    end
+                    4'h8: begin
+                        case (n)
+                            4'h0, 4'h1, 4'h2, 4'h3: begin
+                                reg_write_en = 1'b1;
+                                reg_wsel =     REG_SRC_ALU;
+                            end
+                            4'h4, 4'h5, 4'h6, 4'h7, 4'hE: begin
+                                reg_write_en = 1'b1;
+                                reg_wsel =     REG_SRC_ALU;
+                                vf_write_en =  1'b1;
+                                vf_sel =       1'b1;
+                            end
+                            default: ;
+                        endcase
                     end
                     4'hF: begin
                         case (nn)
