@@ -2,7 +2,7 @@
 
 module keyboard_scanner (
 input wire        clk,
-input wire        rst,
+input wire        rst_n,
 input wire        [15:0] btn_n,
 output reg        [15:0] keys
 );
@@ -15,7 +15,7 @@ reg [15:0] temp1;
 reg [15:0] temp2;
 
 always@(posedge clk) begin
-  if(!rst) begin
+  if(!rst_n) begin
       if(sample_cnt < 249999) begin
         sample_cnt <= sample_cnt + 1;
       end
@@ -24,7 +24,7 @@ always@(posedge clk) begin
       end
 
   end
-  else begin 
+  else begin
     sample_cnt <= 0;
   end
 
@@ -42,7 +42,7 @@ always@(posedge clk)begin
       keys <= 16'b0;
   end
   else begin
-    if(sample_pulse) begin 
+    if(sample_pulse) begin
       keys <= ~temp2;
     end
   end

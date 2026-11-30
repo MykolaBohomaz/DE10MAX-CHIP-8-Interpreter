@@ -2,7 +2,7 @@
 
 module sound (
 input wire        clk,
-input wire        rst,
+input wire        rst_n,
 input wire        sound_on,
 output wire       tone
 );
@@ -12,7 +12,7 @@ reg [15:0] tone_cont;
 
 
 always@(posedge clk) begin
-  if(!rst) begin
+  if(!rst_n) begin
       if(tone_cont < 56817) begin
         tone_cont <= tone_cont + 1;
       end
@@ -22,7 +22,7 @@ always@(posedge clk) begin
       end
 
   end
-  else begin 
+  else begin
     square <= 0;
     tone_cont <= 0;
   end
