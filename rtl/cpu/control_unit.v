@@ -5,6 +5,7 @@ module control_unit(
     input wire se_busy,
     input wire vx_eq_nn,
     input wire vx_eq_vy,
+    input wire key_pressed,
     input wire [15:0] ir,
 
     output reg vf_sel,
@@ -119,6 +120,17 @@ module control_unit(
                                 reg_wsel =     REG_SRC_ALU;
                                 vf_write_en =  1'b1;
                                 vf_sel =       1'b1;
+                            end
+                            default: ;
+                        endcase
+                    end
+                    4'hE: begin
+                        case (nn)
+                            8'h9E: begin
+                                if(key_pressed) pc_sel = PC_PLUS2;
+                            end
+                            8'hA1: begin
+                                if(!key_pressed) pc_sel = PC_PLUS2;
                             end
                             default: ;
                         endcase

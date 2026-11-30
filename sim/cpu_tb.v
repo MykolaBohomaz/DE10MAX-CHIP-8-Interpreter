@@ -16,6 +16,7 @@ module cpu_tb;
     reg         rst_n;
     reg         cpu_en;
     reg         timer_tick;          // the 60 Hz pulse, driven by the tb (0 for tests 1-5)
+    reg  [15:0] keys;                // one bit per key, 1 = held, driven by the tb (0 for tests 1-6)
 
     wire [11:0] mem_addr;
     wire [7:0]  mem_rdata;
@@ -66,6 +67,7 @@ module cpu_tb;
         .se_busy(1'b0),               // no sprite engine: never busy
         .se_collision(1'b0),
         .timer_tick(timer_tick),
+        .keys(keys),
         .sound_on(sound_on),
         .rnd(8'hA5),                  // fixed "random" number, no LFSR in this tb
         .se_start_draw(se_start_draw),
@@ -303,6 +305,7 @@ module cpu_tb;
         rst_n  = 0;
         cpu_en = 0;
         timer_tick = 0;
+        keys   = 16'h0000;
 
         // test 1: reset values
         $display("Test 1: reset");
@@ -549,6 +552,68 @@ module cpu_tb;
 
         run_instruction(16'h1214, 0);
         check_value("PC final", {4'h0, pc}, 16'h0214);
+
+        // test 7: keys - EX9E, EXA1
+        $display("Test 7: key program");
+        load_word(12'h200, 16'h6006);   // V0 = 06
+        load_word(12'h202, 16'hE09E);   // skip if key V0 (6) is pressed
+        load_word(12'h204, 16'hE0A1);   // skip if key V0 (6) is not pressed
+        load_word(12'h206, 16'h6101);   // V1 = 01  (skipped)
+        load_word(12'h208, 16'hE09E);   // skip if key 6 is pressed
+        load_word(12'h20A, 16'h6201);   // V2 = 01  (skipped)
+        load_word(12'h20C, 16'hE0A1);   // skip if key 6 is not pressed
+        load_word(12'h20E, 16'h6316);   // V3 = 16
+        load_word(12'h210, 16'hE39E);   // skip if key V3 is pressed: 16 -> key 6 (low 4 bits only)
+        load_word(12'h212, 16'h6401);   // V4 = 01  (skipped)
+        load_word(12'h214, 16'hE1A1);   // skip if key V1 (0) is not pressed
+        load_word(12'h216, 16'h6501);   // V5 = 01  (skipped)
+        load_word(12'h218, 16'h6A0F);   // VA = 0F
+        load_word(12'h21A, 16'hEA9E);   // skip if key F is pressed
+        load_word(12'h21C, 16'h6B01);   // VB = 01  (runs: key F is not pressed)
+        load_word(12'h21E, 16'h121E);   // jump to self (stop here)
+
+        rst_n = 0;                      // reset: PC back to 200, registers back to 0
+        step; step;
+        rst_n = 1;
+        step;
+
+        keys = 16'h0000;                // nothing held
+        run_instruction(16'h6006, 0);
+        run_instruction(16'hE09E, 0);
+        check_value("PC after", {4'h0, pc}, 16'h0204);                      // not pressed: no skip
+        run_instruction(16'hE0A1, 0);
+        check_value("PC after", {4'h0, pc}, 16'h0208);                      // not pressed: skip 206
+
+        keys = 16'h0040;                // key 6 held (bit 6)
+        run_instruction(16'hE09E, 0);
+        check_value("PC after", {4'h0, pc}, 16'h020C);                      // pressed: skip 20A
+        run_instruction(16'hE0A1, 0);
+        check_value("PC after", {4'h0, pc}, 16'h020E);                      // pressed: no skip
+        run_instruction(16'h6316, 0);
+        run_instruction(16'hE39E, 0);
+        check_value("PC after", {4'h0, pc}, 16'h0214);                      // V3 = 16 still means key 6: skip 212
+
+        keys = 16'h4040;                // keys 6 and E held, but not 0 or F
+        run_instruction(16'hE1A1, 0);
+        check_value("PC after", {4'h0, pc}, 16'h0218);                      // key 0 not pressed: skip 216
+        run_instruction(16'h6A0F, 0);
+        run_instruction(16'hEA9E, 0);
+        check_value("PC after", {4'h0, pc}, 16'h021C);                      // key F not pressed: no skip
+        run_instruction(16'h6B01, 0);
+        run_instruction(16'h121E, 0);
+        check_value("PC final", {4'h0, pc}, 16'h021E);
+
+        // the skipped instructions never ran, the others did
+        $display("  V0=%h V1=%h V2=%h V3=%h V4=%h V5=%h VB=%h",
+                 dut.rf.v[0], dut.rf.v[1], dut.rf.v[2], dut.rf.v[3], dut.rf.v[4], dut.rf.v[5], dut.rf.v[11]);
+        check_value("V0", {8'h00, dut.rf.v[0]},  16'h0006);
+        check_value("V1", {8'h00, dut.rf.v[1]},  16'h0000);    // skipped
+        check_value("V2", {8'h00, dut.rf.v[2]},  16'h0000);    // skipped
+        check_value("V3", {8'h00, dut.rf.v[3]},  16'h0016);
+        check_value("V4", {8'h00, dut.rf.v[4]},  16'h0000);    // skipped
+        check_value("V5", {8'h00, dut.rf.v[5]},  16'h0000);    // skipped
+        check_value("VB", {8'h00, dut.rf.v[11]}, 16'h0001);    // ran
+        keys = 16'h0000;
 
         $display("");
         if (errors == 0)

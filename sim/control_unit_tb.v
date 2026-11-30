@@ -20,6 +20,7 @@ module control_unit_tb;
     reg se_busy;                                // driven by the tb, pretends to be the sprite engine
     reg vx_eq_nn;                               // driven by the tb, pretends to be the comparators in cpu.v
     reg vx_eq_vy;
+    reg key_pressed;                            // driven by the tb, pretends to be keys[vx[3:0]] in cpu.v
 
     wire [3:0] state;
     wire mem_addr_sel;
@@ -57,6 +58,7 @@ module control_unit_tb;
         .vf_write_en(vf_write_en),
         .vx_eq_nn(vx_eq_nn),
         .vx_eq_vy(vx_eq_vy),
+        .key_pressed(key_pressed),
         .stack_push(stack_push),
         .stack_pop(stack_pop),
         .vf_sel(vf_sel),
@@ -237,6 +239,7 @@ module control_unit_tb;
         se_busy = 0;
         vx_eq_nn = 0;
         vx_eq_vy = 0;
+        key_pressed = 0;
 
         // test 1: reset puts the FSM in IDLE with all outputs off
         $display("Test 1: reset");
@@ -425,6 +428,26 @@ module control_unit_tb;
         ir = 16'hE315;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_HOLD, 0, 0);   // 15 but not an F opcode
         ir = 16'h6307;  run_one_instruction(PC_HOLD, 1, REG_SRC_NN, I_HOLD, 0, 0);   // 6XNN: 07 is just a number here
         ir = 16'hF31E;  run_one_instruction(PC_HOLD, 0, REG_SRC_NN, I_VX_PLUS_I, 0, 0);  // FX1E still works next to the new rows
+
+        // test 19: keys - EX9E skips if key VX is pressed, EXA1 skips if it is not
+        $display("Test 19: EX9E, EXA1 keys");
+        key_pressed = 0;                                // key not pressed
+        ir = 16'hE19E;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD, 0, 0);   // not pressed: no skip
+        ir = 16'hE1A1;  run_one_instruction(PC_PLUS2, 0, REG_SRC_NN, I_HOLD, 0, 0);   // not pressed: skip
+        ir = 16'hEF9E;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD, 0, 0);
+        ir = 16'hEFA1;  run_one_instruction(PC_PLUS2, 0, REG_SRC_NN, I_HOLD, 0, 0);
+
+        key_pressed = 1;                                // key pressed
+        ir = 16'hE19E;  run_one_instruction(PC_PLUS2, 0, REG_SRC_NN, I_HOLD, 0, 0);   // pressed: skip
+        ir = 16'hE1A1;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD, 0, 0);   // pressed: no skip
+        ir = 16'hE09E;  run_one_instruction(PC_PLUS2, 0, REG_SRC_NN, I_HOLD, 0, 0);
+        ir = 16'hE0A1;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD, 0, 0);
+        ir = 16'hE19F;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD, 0, 0);   // only exactly NN = 9E
+        ir = 16'hE1A0;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD, 0, 0);   // only exactly NN = A1
+        ir = 16'hF19E;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD, 0, 0);   // 9E but not an E opcode
+        ir = 16'h3123;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD, 0, 0);   // 3XNN must ignore key_pressed
+        ir = 16'h6123;  run_one_instruction(PC_HOLD,  1, REG_SRC_NN, I_HOLD, 0, 0);   // 6XNN must ignore key_pressed
+        key_pressed = 0;
 
         $display("");
         if (errors == 0)

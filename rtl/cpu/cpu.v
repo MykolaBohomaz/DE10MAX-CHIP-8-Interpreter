@@ -7,6 +7,7 @@ module cpu(
     input wire timer_tick,
     input wire [7:0] mem_rdata,                 // the byte coming back from memory to be loaded into the IR
     input wire [7:0] rnd,
+    input wire [15:0] keys,
 
     output wire sound_on,
     output wire se_start_draw,
@@ -36,6 +37,7 @@ module cpu(
     wire vf_sel;
     wire dt_write_en;
     wire st_write_en;
+    wire key_pressed;
     wire [7:0] dt;
     wire [7:0] vf_wdata;
     wire [7:0] alu_result;
@@ -73,6 +75,7 @@ module cpu(
         .vf_write_en(vf_write_en),
         .vx_eq_nn(vx_eq_nn),
         .vx_eq_vy(vx_eq_vy),
+        .key_pressed(key_pressed),
         .stack_push(stack_push),
         .stack_pop(stack_pop),
         .vf_sel(vf_sel),
@@ -130,6 +133,7 @@ module cpu(
 
     assign vx_eq_nn = (vx == nn);
     assign vx_eq_vy = (vx == vy);
+    assign key_pressed = keys[vx[3:0]];
 
     assign mem_addr = (mem_addr_sel) ? pc + 12'd1 : pc;
     assign vf_wdata = (vf_sel) ? {7'b0 , alu_flag} : {7'b0 , se_collision};
