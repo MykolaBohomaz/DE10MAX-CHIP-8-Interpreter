@@ -43,6 +43,12 @@ module cpu_tb;
     reg [7:0]  exp_v1 [0:N_INSTR-1];         // V1 once the instruction has finished
     reg [11:0] exp_i  [0:N_INSTR-1];         // I once the instruction has finished
 
+    // expected values for the second program (test 4)
+    parameter N_INSTR2   = 10;                     // 9 instructions + 1 repeat of the final jump
+    reg [15:0] exp2_ir [0:N_INSTR2-1];            // the instructions in the order they should run
+    reg [11:0] exp2_pc_after [0:N_INSTR2-1];      // PC once each one has finished
+    reg [11:0] exp2_i  [0:N_INSTR2-1];            // I once each one has finished
+
     // dut and mem
     cpu dut (
         .clk(clk),
@@ -51,6 +57,7 @@ module cpu_tb;
         .mem_rdata(mem_rdata),
         .se_busy(1'b0),               // no sprite engine: never busy
         .se_collision(1'b0),
+        .rnd(8'hA5),                  // fixed "random" number, no LFSR in this tb
         .se_start_draw(se_start_draw),
         .se_start_clear(se_start_clear),
         .se_x(se_x),
@@ -156,6 +163,18 @@ module cpu_tb;
         // from here on (D015, the jumps) I does not change
         for (k = 13; k < N_INSTR; k = k + 1)
             exp_i[k] = 12'h05F;
+
+        // second program (test 4) - BNNN must jump over 204-208
+        exp2_ir[0] = 16'h6004;  exp2_pc_after[0] = 12'h202;  exp2_i[0] = 12'h000;   // V0 = 04
+        exp2_ir[1] = 16'hB206;  exp2_pc_after[1] = 12'h20A;  exp2_i[1] = 12'h000;   // jump to 206 + V0
+        exp2_ir[2] = 16'hA300;  exp2_pc_after[2] = 12'h20C;  exp2_i[2] = 12'h300;   // I = 300
+        exp2_ir[3] = 16'h6205;  exp2_pc_after[3] = 12'h20E;  exp2_i[3] = 12'h300;   // V2 = 05
+        exp2_ir[4] = 16'hF21E;  exp2_pc_after[4] = 12'h210;  exp2_i[4] = 12'h305;   // I = 300 + V2
+        exp2_ir[5] = 16'hF229;  exp2_pc_after[5] = 12'h212;  exp2_i[5] = 12'h069;   // I = font "5" = 050 + 5*5
+        exp2_ir[6] = 16'hC30F;  exp2_pc_after[6] = 12'h214;  exp2_i[6] = 12'h069;   // V3 = A5 & 0F = 05
+        exp2_ir[7] = 16'hC4F0;  exp2_pc_after[7] = 12'h216;  exp2_i[7] = 12'h069;   // V4 = A5 & F0 = A0
+        exp2_ir[8] = 16'h1216;  exp2_pc_after[8] = 12'h216;  exp2_i[8] = 12'h069;   // jump to self
+        exp2_ir[9] = 16'h1216;  exp2_pc_after[9] = 12'h216;  exp2_i[9] = 12'h069;
     end
 
     // helper functions
@@ -175,6 +194,15 @@ module cpu_tb;
                 errors = errors + 1;
                 $display("  FAIL @ %0t: %0s expected %h, got %h", $time, what, expected, got);
             end
+        end
+    endtask
+
+    task load_word;                  // write one 2 byte instruction straight into the memory array
+        input [11:0] addr;
+        input [15:0] word;
+        begin
+            mem.mem[addr]         = word[15:8];
+            mem.mem[addr + 12'd1] = word[7:0];
         end
     endtask
 
@@ -233,6 +261,62 @@ module cpu_tb;
         check_value("SP final", {12'h000, dut.stack_sp}, 16'h0000);    // nothing was pushed
         for (k = 2; k < 16; k = k + 1)
             check_value("other reg", {8'h00, dut.rf.v[k]}, 16'h0000);
+
+        // test 4: second program - BNNN, CXNN, FX1E, FX29
+        $display("Test 4: BNNN / CXNN / FX1E / FX29 program");
+        load_word(12'h200, 16'h6004);   // V0 = 04
+        load_word(12'h202, 16'hB206);   // jump to 206 + V0 = 20A
+        load_word(12'h204, 16'h6101);   // V1 = 01  (skipped)
+        load_word(12'h206, 16'h6101);   // V1 = 01  (skipped, B206 lands here if V0 is not added)
+        load_word(12'h208, 16'h6101);   // V1 = 01  (skipped)
+        load_word(12'h20A, 16'hA300);   // I = 300
+        load_word(12'h20C, 16'h6205);   // V2 = 05
+        load_word(12'h20E, 16'hF21E);   // I = I + V2
+        load_word(12'h210, 16'hF229);   // I = font sprite of V2
+        load_word(12'h212, 16'hC30F);   // V3 = rnd & 0F
+        load_word(12'h214, 16'hC4F0);   // V4 = rnd & F0
+        load_word(12'h216, 16'h1216);   // jump to self (stop here)
+
+        rst_n = 0;                      // reset: PC back to 200, registers and I back to 0
+        step; step;
+        rst_n = 1;
+        step;
+
+        for (k = 0; k < N_INSTR2; k = k + 1) begin
+            // one clock cpu_en pulse
+            cpu_en = 1;
+            step;
+            cpu_en = 0;
+
+            // wait until the FSM reaches EXECUTE (with a timeout)
+            wait_clocks = 0;
+            while (state !== EXECUTE && wait_clocks < 20) begin
+                step;
+                wait_clocks = wait_clocks + 1;
+            end
+
+            if (state !== EXECUTE) begin
+                errors = errors + 1;
+                $display("  FAIL @ %0t: instruction %0d never reached EXECUTE (state = %b)",
+                         $time, k + 1, state);
+            end else begin
+                check_value("IR", ir, exp2_ir[k]);
+            end
+
+            step;                                                           // instruction finished (IDLE)
+            $display("  #%0d  IR=%h  PC now %h  I=%h", k + 1, ir, pc, i_reg);
+            check_value("PC after", {4'h0, pc}, {4'h0, exp2_pc_after[k]});
+            check_value("I", {4'h0, i_reg}, {4'h0, exp2_i[k]});
+            step;
+        end
+
+        $display("  V0=%h  V1=%h  V2=%h  V3=%h  V4=%h", dut.rf.v[0], dut.rf.v[1], dut.rf.v[2], dut.rf.v[3], dut.rf.v[4]);
+        check_value("V0", {8'h00, dut.rf.v[0]}, 16'h0004);
+        check_value("V1", {8'h00, dut.rf.v[1]}, 16'h0000);    // 0 = the skipped 6101s never ran
+        check_value("V2", {8'h00, dut.rf.v[2]}, 16'h0005);
+        check_value("V3", {8'h00, dut.rf.v[3]}, 16'h0005);    // rnd & 0F
+        check_value("V4", {8'h00, dut.rf.v[4]}, 16'h00A0);    // rnd & F0
+        check_value("SP", {12'h000, dut.stack_sp}, 16'h0000); // nothing was pushed
 
         $display("");
         if (errors == 0)

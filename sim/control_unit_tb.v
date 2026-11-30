@@ -319,6 +319,26 @@ module control_unit_tb;
         ir = 16'h00ED;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD, 0, 0);  // only exactly 00EE returns
         ir = 16'h02EE;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN, I_HOLD, 0, 0);  // only exactly 00EE returns
 
+        // test 16: BNNN jumps to NNN + V0, CXNN writes VX with rnd & NN,
+        //          FX1E adds VX to I, FX29 points I at the font sprite of VX
+        $display("Test 16: BNNN, CXNN, FX1E, FX29");
+        ir = 16'hB206;  run_one_instruction(PC_NNNV,  0, REG_SRC_NN,   I_HOLD,      0, 0);  // jump to 206 + V0
+        ir = 16'hBFFF;  run_one_instruction(PC_NNNV,  0, REG_SRC_NN,   I_HOLD,      0, 0);  // highest address
+        ir = 16'hC30F;  run_one_instruction(PC_HOLD,  1, REG_SRC_RAND, I_HOLD,      0, 0);  // V3 = rnd & 0F
+        ir = 16'hCFFF;  run_one_instruction(PC_HOLD,  1, REG_SRC_RAND, I_HOLD,      0, 0);  // VF = rnd & FF
+        ir = 16'hF21E;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN,   I_VX_PLUS_I, 0, 0);  // I = I + V2
+        ir = 16'hFF1E;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN,   I_VX_PLUS_I, 0, 0);  // I = I + VF
+        ir = 16'hF229;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN,   I_FONT,      0, 0);  // I = font sprite of V2
+        ir = 16'hF029;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN,   I_FONT,      0, 0);  // I = font sprite of V0
+        ir = 16'hF11F;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN,   I_HOLD,      0, 0);  // only exactly NN = 1E adds to I
+        ir = 16'hF128;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN,   I_HOLD,      0, 0);  // only exactly NN = 29 is the font
+        ir = 16'hF155;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN,   I_HOLD,      0, 0);  // FX55: not implemented yet
+        ir = 16'hE21E;  run_one_instruction(PC_HOLD,  0, REG_SRC_NN,   I_HOLD,      0, 0);  // 1E but not an F opcode
+        ir = 16'h1B00;  run_one_instruction(PC_NNN,   0, REG_SRC_NN,   I_HOLD,      0, 0);  // plain jump: no V0 added
+        vx_eq_nn = 1; vx_eq_vy = 1;                     // flags set: BNNN must still always jump
+        ir = 16'hB300;  run_one_instruction(PC_NNNV,  0, REG_SRC_NN,   I_HOLD,      0, 0);
+        vx_eq_nn = 0; vx_eq_vy = 0;
+
         $display("");
         if (errors == 0)
             $display("PASS: all %0d checks passed", checks);

@@ -32,6 +32,7 @@ module control_unit(
     localparam DRAW_WAIT = 4'b0110;
 
     wire [3:0] op = ir[15:12];
+    wire [7:0] nn = ir[7:0];
 
     always @(*) begin
         mem_addr_sel   = 1'b0;
@@ -82,6 +83,11 @@ module control_unit(
                         reg_wsel =     REG_SRC_ADD;
                     end
                     4'hA: i_sel = I_NNN;
+                    4'hB: pc_sel = PC_NNNV;
+                    4'hC: begin
+                        reg_write_en = 1'b1;
+                        reg_wsel = REG_SRC_RAND;
+                    end
                     4'hD: se_start_draw = 1'b1;
                     4'h3: begin
                         if (vx_eq_nn) pc_sel = PC_PLUS2;
@@ -94,6 +100,13 @@ module control_unit(
                     end
                     4'h9: begin
                         if (!vx_eq_vy) pc_sel = PC_PLUS2;
+                    end
+                    4'hF: begin
+                        case (nn)
+                            8'h1E: i_sel = I_VX_PLUS_I;
+                            8'h29: i_sel = I_FONT;
+                            default: ;
+                        endcase
                     end
                     default: ;
                 endcase

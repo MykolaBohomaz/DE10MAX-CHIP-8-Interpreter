@@ -11,6 +11,7 @@ quartus/simulation/
 *.swp
 
 cu_tb
+control_unit_tb
 cpu_tb
 rf_tb
 system_tb

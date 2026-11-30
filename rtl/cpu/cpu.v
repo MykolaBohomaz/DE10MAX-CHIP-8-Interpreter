@@ -2,9 +2,10 @@ module cpu(
     input wire clk,
     input wire rst_n,
     input wire cpu_en,
-    input wire [7:0] mem_rdata,                 // the byte coming back from memory to be loaded into the IR
     input wire se_busy,
     input wire se_collision,
+    input wire [7:0] mem_rdata,                 // the byte coming back from memory to be loaded into the IR
+    input wire [7:0] rnd,
 
     output wire se_start_draw,
     output wire se_start_clear,
@@ -106,27 +107,28 @@ module cpu(
             PC_HOLD:  pc_next = pc;
             PC_PLUS2: pc_next = pc + 12'd2;
             PC_NNN:   pc_next = ir[11:0];
-            // PC_NNNV:  pc_next =
+            PC_NNNV:  pc_next = ir[11:0] + v0;
             PC_STACK: pc_next = stack_top;
-            default: pc_next = pc;
+            default:  pc_next = pc;
         endcase
     end
 
     always @(*) begin
         case (reg_wsel)
-            REG_SRC_NN:  reg_wdata = nn;
-            REG_SRC_ADD: reg_wdata = vx + nn;
-            default:     reg_wdata = nn;
+            REG_SRC_NN:   reg_wdata = nn;
+            REG_SRC_ADD:  reg_wdata = vx + nn;
+            REG_SRC_RAND: reg_wdata = rnd & nn;
+            default:      reg_wdata = nn;
         endcase
     end
 
     always @(*) begin
         case (i_sel)
-            I_HOLD:  i_next = i_reg;
-            I_NNN:   i_next = ir[11:0];
-            // I_VX_PLUS_I =
-            // I_FONT =
-            default: i_next = i_reg;
+            I_HOLD:      i_next = i_reg;
+            I_NNN:       i_next = ir[11:0];
+            I_VX_PLUS_I: i_next = i_reg + vx;
+            I_FONT:      i_next = 12'h050 + vx[3:0] * 5;
+            default:     i_next = i_reg;
         endcase
     end
 
