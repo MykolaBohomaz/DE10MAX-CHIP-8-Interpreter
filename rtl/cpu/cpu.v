@@ -28,7 +28,7 @@ module cpu(
 
     integer k;                            // for the for loop
 
-    wire ir_hi_ld;                        //
+    wire ir_hi_ld;
     wire ir_lo_ld;
     wire reg_write_en;
     wire vf_write_en;
