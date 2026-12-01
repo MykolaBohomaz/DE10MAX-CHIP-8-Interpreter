@@ -102,7 +102,7 @@ Everything runs on the 50 MHz board clock. Slower rates are one-cycle enable pul
   centered 512×256 window to a framebuffer address (`{y[4:0], x[5:0]}`) and draws it white or black.
 
 ### Notes
- 
+
 This interpreter follows the modern CHIP-48 behaviour for `8XY6` / `8XYE`: it shifts VX in place, and
 `8XY1` / `8XY2` / `8XY3` leave VF unchanged. The games in the bank don't depend on the original COSMAC VIP
 behaviour.
@@ -173,7 +173,7 @@ This writes `mem/rom_bank.hex`, plus a `.mif` with the same contents. Recompile 
 ## Authors
 
 - Mykola Bohomaz: memory, video, framebuffer, loader, sprite engine, keyboard, sound, top level
-- Tirth Patel ([tirthp14](https://github.com/tirthp14)): CPU control unit and datapath
+- Tirth Patel ([tirthp14](https://github.com/tirthp14)): CPU, control unit and datapath
 
 ## Credits
 
