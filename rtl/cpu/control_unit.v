@@ -1,36 +1,36 @@
 module control_unit(
     input wire clk,
     input wire rst_n,
-    input wire cpu_en,
-    input wire se_busy,
-    input wire vx_eq_nn,
-    input wire vx_eq_vy,
-    input wire key_pressed,
-    input wire any_key,
-    input wire [3:0]  mem_cnt,
-    input wire [15:0] ir,
+    input wire cpu_en,                    // one clock pulse that starts the next instruction
+    input wire se_busy,                   // from the sprite engine, CPU waits in DRAW_WAIT until it drops
+    input wire vx_eq_nn,                  // 1 if VX == NN, decides the 3XNN and 4XNN instructions
+    input wire vx_eq_vy,                  // 1 if VX == VY, decides the 5XY0 and 9XY0 instructions
+    input wire key_pressed,               // if key numbered by VX is held, decides EX9E and EXAI
+    input wire any_key,                   // if any key is held, used by KEY_WAIT and KEY_RELEASE
+    input wire [3:0]  mem_cnt,            // memory loop counter, compared to find last 2 bytes of FX33/FX55/FX65
+    input wire [15:0] ir,                 // instruction register, the 2 byte instruction being exec
 
-    output reg mem_write_en,
-    output reg mem_wsel,
-    output reg cnt_clr,
-    output reg cnt_inc,
-    output reg reg_idx_cnt,
-    output reg vf_sel,
-    output reg [3:0] state,
-    output reg [1:0] mem_addr_sel,
-    output reg ir_hi_ld,
-    output reg ir_lo_ld,
-    output reg [2:0] pc_sel,
-    output reg reg_write_en,
-    output reg [2:0] reg_wsel,
-    output reg [1:0] i_sel,
-    output reg se_start_draw,
-    output reg se_start_clear,
-    output reg vf_write_en,
-    output reg stack_push,
-    output reg stack_pop,
-    output reg dt_write_en,
-    output reg st_write_en
+    output reg mem_write_en,              // write a byte to memory this clock FX33/FX55
+    output reg mem_wsel,                  // memory wite data mux
+    output reg cnt_clr,                   // reset the counter loop to 0, FX33/FX55/FX65
+    output reg cnt_inc,                   // increment the counter loop by 1, FX33/FX55/FX65
+    output reg reg_idx_cnt,               // use mem_cnt as register number intead of X FX55/FX65
+    output reg vf_sel,                    // VF mux, sprite collision bit or ALU flag (carry/borrow)
+    output reg [3:0] state,               // current FSM state
+    output reg [1:0] mem_addr_sel,        // memory address mux
+    output reg ir_hi_ld,                  // load first instruction byte into high byte of IR (FETCH2)
+    output reg ir_lo_ld,                  // load second instruction byte into high byte of IR (FETCH3)
+    output reg [2:0] pc_sel,              // program counter mux
+    output reg reg_write_en,              // write a value into V register at this clock
+    output reg [2:0] reg_wsel,            // register write data mux basically which value is written
+    output reg [1:0] i_sel,               // I mux, NNN (ANNN), I + VX (FX1E), or the font address (FX29)
+    output reg se_start_draw,             // start drawing a sprite (DXYN)
+    output reg se_start_clear,            // start clearing a sprite (00E0)
+    output reg vf_write_en,               // write VF register this clock
+    output reg stack_push,                // push the PC onto stack
+    output reg stack_pop,                 // pop the stack
+    output reg dt_write_en,               // load the delay timer with VX (FX15)
+    output reg st_write_en                // load the sound timer with VX (FX18)
 );
 
     `include "cpu_defs.vh"
@@ -47,11 +47,11 @@ module control_unit(
     localparam KEY_RELEASE = 4'b1001;
     localparam MEM_LOAD    = 4'b1010;
 
-    wire [3:0] op = ir[15:12];
-    wire [7:0] nn = ir[7:0];
-    wire [3:0] n  = ir[3:0];
-    wire [3:0] x  = ir[11:8];
-    wire       mem_last = (nn == 8'h33) ? (mem_cnt == 4'd2) : (mem_cnt == x);
+    wire [3:0] op = ir[15:12];              // first hex digit, which instruction group (0-F)
+    wire [7:0] nn = ir[7:0];                // last 2 digits, the number NN or which E/F instruction
+    wire [3:0] n  = ir[3:0];                // last digit, sprite height for DXYN, ALU operation for 8XYN
+    wire [3:0] x  = ir[11:8];               // second digit, register number X
+    wire       mem_last = (nn == 8'h33) ? (mem_cnt == 4'd2) : (mem_cnt == x);       // 1 on the last byte of the memory loop
 
     always @(*) begin
         mem_addr_sel   = MA_PC;

@@ -1,34 +1,34 @@
 module cpu(
     input wire clk,
     input wire rst_n,
-    input wire cpu_en,
-    input wire se_busy,
-    input wire se_collision,
-    input wire timer_tick,
-    input wire [7:0] mem_rdata,                 // the byte coming back from memory to be loaded into the IR
-    input wire [7:0] rnd,
-    input wire [15:0] keys,
+    input wire cpu_en,                    // one clock pulse that starts the next instruction
+    input wire se_busy,                   // from the sprite engine, CPU waits in DRAW_WAIT until it drops
+    input wire se_collision,              // from the sprite engine, used to set VF when drawing sprites
+    input wire timer_tick,                // one clock pulse at 60Hz, counts DT and ST down by 1
+    input wire [7:0] mem_rdata,           // the byte coming back from memory to be loaded into the IR
+    input wire [7:0] rnd,                 // random byte from LFSR used by CXNN instruction
+    input wire [15:0] keys,               // keypade state from keyboard scanner, one bit per key
 
-    output wire sound_on,
-    output wire se_start_draw,
-    output wire se_start_clear,
-    output wire mem_write_en,
-    output wire [7:0]  mem_wdata,
-    output wire [7:0]  se_x,
-    output wire [7:0]  se_y,
-    output wire [3:0]  se_n,
-    output reg  [11:0] mem_addr,
-    output reg  [11:0] pc,
-    output reg  [11:0] i_reg,
-    output reg  [15:0] ir,
-    output wire [3:0]  state                     // for debugging purposes only
+    output wire sound_on,                 // 1 while sounds timer is 0, drives buzzer
+    output wire se_start_draw,            // to sprite engine, starts DXYN draw
+    output wire se_start_clear,           // to sprite engine, starts 00E0 screen clear
+    output wire mem_write_en,             // to memory, 1 = write mem_wdata to mem_addr
+    output wire [7:0]  mem_wdata,         // to memory, the byte to write to memory
+    output wire [7:0]  se_x,              // to sprite engine, x position of sprite
+    output wire [7:0]  se_y,              // to sprite engine, y position of sprite
+    output wire [3:0]  se_n,              // to sprite engine, sprite height in rows
+    output reg  [11:0] mem_addr,          // to memory, the address to read or write
+    output reg  [11:0] pc,                // program counter, address of the next instruction
+    output reg  [11:0] i_reg,             // index reguster, points at sprite data/memory
+    output reg  [15:0] ir,                // instruction register, the 2 byte instruction being exec
+    output wire [3:0]  state              // for debugging purposes only
 );
 
     `include "cpu_defs.vh"
 
-    integer k;                                    // for the for loop
+    integer k;                            // for the for loop
 
-    wire ir_hi_ld;
+    wire ir_hi_ld;                        //
     wire ir_lo_ld;
     wire reg_write_en;
     wire vf_write_en;
